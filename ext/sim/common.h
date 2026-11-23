@@ -43,6 +43,7 @@ struct Rng {
 double frand();  // global convenience RNG (0..1)
 
 std::string readFile(const std::string& path);
+void setDataDir(const std::string& dir);         // the game shell says where the data folder is (overrides the default)
 std::string dataPath(const std::string& rel);  // resolves data/ next to the executable (read-only game data)
 std::string userPath(const std::string& rel);  // writable per-user folder: %LOCALAPPDATA%\\LakeEffectRegatta\\ on Windows, the data dir elsewhere (settings, ghosts)
 

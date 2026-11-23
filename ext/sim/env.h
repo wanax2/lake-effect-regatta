@@ -70,10 +70,13 @@ double shoreFactor(double x, double z, double twd);  // old shore shadow; return
 void windFactorGrid(double cx, double cz, double cell, int n, float* out, double t);
 struct Sea { double hs, tp, lp; };
 Sea seaState(double U, double fetchM);
-struct WaveComp { double dx, dz, k, w, A, Q; };
+struct WaveComp { double dx, dz, k, w, A, Q, ph = 0; };   // height += A sin(k (dx x + dz z) - w t + ph)
 extern std::vector<WaveComp> comps;
 extern double waveHs, waveLp, waveDir;
 void setWaves(double hs, double lp, double travelDirDeg);
+// The point and time where a change of sea state must not make the surface jump (the player; set by the Sim each step):
+// setWaves() keeps every component's phase continuous there.
+extern double waveRefX, waveRefZ, waveRefT;
 double waveHeight(double x, double z, double t);
 V2 currentAt(double x, double z);              // uses the last sim time passed to windAt()
 V2 currentAt(double x, double z, double t);    // Niagara River + (in the ocean) Gulf Stream, rings and tidal streams

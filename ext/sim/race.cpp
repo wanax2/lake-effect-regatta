@@ -429,7 +429,9 @@ void Sim::step(double dt, const std::function<void(Boat&, double)>& input) {
   Boat& ps = *player;
   if (ps.hasSea) {
     double hs = Env::waveHs + (ps.seaHs - Env::waveHs) * std::min(1.0, dt * 0.2), lp = Env::waveLp + (ps.seaLp - Env::waveLp) * std::min(1.0, dt * 0.2);
-    if (std::fabs(hs - Env::waveHs) > 1e-4 || std::fabs(lp - Env::waveLp) > 1e-3) Env::setWaves(hs, lp, wrap360(ps.twdW + 180));
+    Env::waveRefX = ps.x; Env::waveRefZ = ps.z; Env::waveRefT = t;
+    double dd = std::fabs(wrapPi((wrap360(ps.twdW + 180) - Env::waveDir) * D2R)) * R2D;
+    if (std::fabs(hs - Env::waveHs) > 0.004 || std::fabs(lp - Env::waveLp) > 0.03 || dd > 0.5) Env::setWaves(hs, lp, dd > 0.5 ? Env::waveDir + clampd(wrapPi((wrap360(ps.twdW + 180) - Env::waveDir) * D2R) * R2D, -0.5, 0.5) : Env::waveDir);
   }
   for (auto& bp : boats) {
     Boat& b = *bp;

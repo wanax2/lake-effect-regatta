@@ -203,7 +203,10 @@ void AIController::navTo(V2 T, double layMargin, bool allowShiftTacks) {
   if (sim->cfg.mode == "distance") { V2 R = routeTarget(T); if (len(R - T) > 1) { T = R; layMargin = std::max(layMargin, 4.0); allowShiftTacks = false; } }
   double brg = brgTo(T), rel = w180(brg - twdS), dist = std::hypot(T.x - b->x, T.z - b->z), now = sim->t;
   double upA = P.up, dnA = P.dn, loa = b->spec->loa;
-  double upCog = upA + clampd(leeAvg, 1, 8);   // course made good is lower than the heading by the leeway
+  // (laylines are judged with the widest best angle the next few knots of breeze could ask for: a boat whose best upwind angle
+  //  opens with the wind - a catamaran above all - otherwise tacks for the mark and then cannot lay it when a puff arrives)
+  double upLay = std::max(upA, polar(b->spec->id, twsS / KN + 2.5).up) + (b->spec->isCat() ? 3.0 : 0.0);
+  double upCog = upLay + clampd(leeAvg, 1, 8);   // course made good is lower than the heading by the leeway
   double cur = std::hypot(b->curX, b->curZ);
   bool canManeuver = now - lastManeuver > 10 + (1 - std::min(1.0, skill)) * 12;
   int s = b->tack();
@@ -341,7 +344,7 @@ void AIController::roundPlan(const Leg& leg, const Mark& m, bool& active) {
   if (!active && upwindMark) {
     // windward mark: come in on the tack that bears away round it (starboard for a port rounding), on its layline
     int at = (int)s;
-    double lay = P.up + clampd(leeAvg, 1, 8) * 0.8 + 1 + (1 - std::min(1.0, skill)) * 2;
+    double lay = std::max(P.up, polar(b->spec->id, twsS / KN + 2.5).up) + (b->spec->isCat() ? 3.0 : 0.0) + clampd(leeAvg, 1, 8) * 0.8 + 1 + (1 - std::min(1.0, skill)) * 2;
     double hA = twdS - at * lay; V2 dA{std::sin(hA * D2R), -std::cos(hA * D2R)};   // course made good on the approach tack
     V2 rel{b->x - pass.x, b->z - pass.z};
     double along = dot(rel, dA);                              // < 0: still before the pass point
@@ -349,8 +352,20 @@ void AIController::roundPlan(const Leg& leg, const Mark& m, bool& active) {
     double above = -offL * at;                                // > 0: above (to windward of) the layline -> we can fetch
     bool onFinal = b->tack() == at && along < 0 && above > -loa * 0.3 && above < loa * 4 + 10 && -along < loa * 14 + 60;
     if (std::getenv("LFX_RDBG")) std::printf("      rdbg t%.1f tack %d at %d along %.1f above %.1f onFinal %d d %.1f zone %.1f lay %.1f\n", sim->t, b->tack(), at, along, above, onFinal, d, zone, lay);
+    // a little below the layline on the approach tack with room still to run (the wind built or headed since we tacked for the
+    // mark, and a boat whose best angle widens with the breeze - a catamaran - foots off below it): squeeze up to lay the mark
+    // rather than sail on underneath it. Never more than a few degrees, and not right at the mark.
+    bool pinch = false; double twaPinch = 0;
+    if (b->tack() == at && along < -rp * 1.5 && above <= -loa * 0.3 && above > -(loa * 5 + 20) && -along < loa * 40 + 150) {
+      double hNeed = brgTo(pass) + at * clampd(leeAvg, 1, 8);
+      twaPinch = at * w180(twdS - hNeed);
+      pinch = twaPinch > P.up - 7 && twaPinch < P.up + 2;
+    }
     if (onFinal || (d < zone && b->tack() == at && above > -loa * 0.3)) active = true;
-    else if (b->tack() == at && along > -loa * 6 - 15 && above <= -loa * 0.3) {
+    else if (pinch) {
+      mode = "beat"; useTwa = true; planSide = at; wantTwa = at * twaPinch; baseHdgDeg = twdS - wantTwa;
+      reason = "Just below the layline: squeezing up to lay the mark";
+    } else if (b->tack() == at && along > -loa * 6 - 15 && above <= -loa * 0.3) {
       // below the layline near the mark: tack away now and come back on the layline (two tacks), never pinch into the mark
       mode = "beat"; useTwa = true; planSide = -at; wantTwa = -at * P.up; baseHdgDeg = twdS - wantTwa;
       if (!maneuverClear(baseHdgDeg) || d < rp * 1.3) { planSide = at; wantTwa = at * P.up; baseHdgDeg = twdS - wantTwa; }

@@ -7,6 +7,8 @@
 #include <memory>
 
 namespace lfx {
+std::vector<Geom>* rudderSink = nullptr; std::vector<Vec3> rudderPivots;
+
 using json = nlohmann::json;
 
 // ---------------------------------------------------------------- class looks
@@ -544,12 +546,14 @@ void buildBoatGeometry(const BoatSpec& S, const BoatLook& lk, uint32_t hullColor
     for (int k = 0; k < count; k++) {
       double xo = count == 2 ? (k ? -1 : 1) * (cat ? hsep : H.halfB(0.03) * 0.62) : 0;
       double cant = count == 2 && !cat ? (k ? -1 : 1) * 10 * D2R : 0;
+      Geom rg; Geom& rOut = rudderSink ? rg : out;   // the renderer may want the blades separately, to turn them with the helm
       if (transom) {
         double zt = H.z(0) + 0.04 + (cat ? 0 : std::tan(lk.transomRake * D2R) * 0.0), top = (cat ? H.sheer(0) : deckY(0, 0)) + 0.06;
         double bot = H.transomBottom() - span * (dinghy ? 1.0 : 0.95);
         // stock/head on the transom and the blade below
-        out.append(box({0.05f, (float)(top - H.transomBottom() + 0.05), (float)(ch * 0.55)}, dark, {(float)xo, (float)((top + H.transomBottom()) / 2), (float)(zt + ch * 0.2)}));
-        out.append(foilBlade(xo, H.transomBottom() + 0.02, zt - ch * 0.05, ch, bot, zt + ch * 0.12, ch * 0.75, 0.1, foilC));
+        rOut.append(box({0.05f, (float)(top - H.transomBottom() + 0.05), (float)(ch * 0.55)}, dark, {(float)xo, (float)((top + H.transomBottom()) / 2), (float)(zt + ch * 0.2)}));
+        rOut.append(foilBlade(xo, H.transomBottom() + 0.02, zt - ch * 0.05, ch, bot, zt + ch * 0.12, ch * 0.75, 0.1, foilC));
+        if (rudderSink) { rudderSink->push_back(rg); rudderPivots.push_back({(float)xo, 0, (float)(zt + ch * 0.02)}); }
         // tiller forward over the deck (+ extension for dinghies)
         double tl = std::min(S.loa * (dinghy || cat ? 0.28 : 0.22), cat ? 1.0 : 2.2);
         Vec3 a{(float)xo, (float)(top + 0.04), (float)(zt + 0.02)}, b{(float)xo, (float)(top + (dinghy ? 0.1 : 0.05)), (float)(zt - tl)};
@@ -560,7 +564,8 @@ void buildBoatGeometry(const BoatSpec& S, const BoatLook& lk, uint32_t hullColor
       } else {
         double rz = -S.rudder.x, sv = clampd(0.5 - rz / S.loa, 0, 1), ry = H.keelY(sv) + 0.04;
         if (count == 2) { rz = H.z(0.05); sv = 0.05; ry = std::min(0.0, H.keelY(sv)) + 0.05; }
-        out.append(foilBlade(xo, ry, rz - ch * 0.25, ch, ry - span, rz - ch * 0.2, ch * 0.72, 0.11, foilC, cant));
+        rOut.append(foilBlade(xo, ry, rz - ch * 0.25, ch, ry - span, rz - ch * 0.2, ch * 0.72, 0.11, foilC, cant));
+        if (rudderSink) { rudderSink->push_back(rg); rudderPivots.push_back({(float)xo, 0, (float)(rz - ch * 0.22)}); }
       }
     }
     // tiller / wheels for inboard rudders

@@ -196,7 +196,7 @@ const uint32_t ROOFS[] = {0x4a4a4a, 0x5a4338, 0x3d4a52, 0x2f2f2f, 0x6b3a2a, 0x55
 const uint32_t BIG[] = {0xb9c1c7, 0x9aa5ae, 0xd5d0c5, 0x8d9aa3, 0xc4b8a6, 0x7e8a94, 0xa8a49c, 0xbfc7cc};
 }  // namespace
 
-void build(Geom& g, int quality, Stats* st) {
+void build(Geom& g, int quality, Stats* st, Geom* roadsOut) {
   auto t0 = std::chrono::steady_clock::now();
   Stats S; if (!gLoaded || gPort < 0) { if (st) *st = S; return; }
   const Port& port = Geo::ports[gPort]; V2 club{port.x, port.z}, launch{port.lx, port.lz};
@@ -262,6 +262,7 @@ void build(Geom& g, int quality, Stats* st) {
     V2 u{1, 0}; B.quad(B.P(flagAt - u * 2.2, y + 9), B.P(flagAt + u * 2.2, y + 9), B.P(flagAt + u * 2.2, y + 9.12), B.P(flagAt - u * 2.2, y + 9.12), white);
     B.triF(B.P(flagAt, y + 11.9), B.P(flagAt, y + 10.9), B.P(flagAt + u * 1.9, y + 11.4), hexColor(0x1f4fa8));
   }
+  size_t roadI0 = g.i.size(), roadV0 = g.v.size() / 9;
   // ---- roads (draped on the ground) and bridges (chained end to end, arched over water)
   static const double RW[] = {5, 13, 9.5, 7.5, 6, 4.5}, CLEAR[] = {7, 30, 20, 12, 7, 9};
   Vec3 asphalt = hexColor(0x4b4d50), deckCol = hexColor(0x8f9092), steel = hexColor(0x5d6a66);
@@ -325,6 +326,11 @@ void build(Geom& g, int quality, Stats* st) {
   }
   S.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   if (st) *st = S;
+  if (roadsOut) {   // roads and bridges to their own mesh (the renderer gives them another material)
+    std::vector<int> remap(g.v.size() / 9, -1);
+    for (size_t q = roadI0; q < g.i.size(); q++) { uint32_t v = g.i[q]; if (remap[v] < 0) { remap[v] = (int)(roadsOut->v.size() / 9); roadsOut->v.insert(roadsOut->v.end(), g.v.begin() + v * 9, g.v.begin() + v * 9 + 9); } roadsOut->i.push_back((uint32_t)remap[v]); }
+    g.i.resize(roadI0); bool tail = true; for (uint32_t v : g.i) if (v >= roadV0) { tail = false; break; } if (tail) g.v.resize(roadV0 * 9);
+  }
 }
 
 }  // namespace Scenery

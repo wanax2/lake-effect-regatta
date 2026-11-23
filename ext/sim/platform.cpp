@@ -9,7 +9,10 @@
 #include <cstdlib>
 #include <sys/stat.h>
 namespace lfx {
+static std::string g_dataDir;
+void setDataDir(const std::string& d) { g_dataDir = d; if (!g_dataDir.empty() && g_dataDir.back() != '/' && g_dataDir.back() != '\\') g_dataDir += "/"; }
 std::string dataPath(const std::string& rel) {
+  if (!g_dataDir.empty()) return g_dataDir + rel;
   static std::string base;
   if (base.empty()) {
 #ifdef _WIN32

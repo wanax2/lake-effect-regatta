@@ -23,7 +23,7 @@ bool hasTowers();              // real tall buildings are mapped: leave the gene
 
 struct Stats { int boxes = 0, polys = 0, roads = 0, bridges = 0, drawnBuildings = 0; bool clubhouseFromMap = false; double ms = 0; };
 // Geometry in world coordinates minus origin() (keeps float precision). quality 0..2 caps the building count.
-void build(Geom& g, int quality, Stats* st = nullptr);
+void build(Geom& g, int quality, Stats* st = nullptr, Geom* roadsOut = nullptr);   // roadsOut: roads and bridges separately
 V2 origin();
 
 }  // namespace Scenery

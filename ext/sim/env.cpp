@@ -292,23 +292,38 @@ Sea seaState(double U, double fetchM) {
   hs = std::max(0.05, hs); tp = std::max(1.2, tp);
   return {hs, tp, 9.81 * tp * tp / (2 * PI)};
 }
+double waveRefX = 0, waveRefZ = 0, waveRefT = 0;
+// A short-crested wind sea of ten components spread about the mean direction (a JONSWAP-like spread of wavelengths, energy
+// peaked at the dominant wave) plus two swell trains. Amplitudes are scaled so that 4 sqrt(sum A^2 / 2) = Hs.
 void setWaves(double hs, double lp, double dir) {
-  static const double C[6][3] = {{0, 1.0, 0.42}, {22, 0.63, 0.27}, {-18, 1.55, 0.18}, {40, 2.4, 0.1}, {-35, 3.3, 0.07}, {8, 5.0, 0.04}};
+  static const double C[10][3] = {{0, 1.0, 1.0}, {24, 0.78, 0.62}, {-20, 1.27, 0.66}, {44, 0.62, 0.32}, {-38, 1.62, 0.36},
+                                  {12, 2.05, 0.22}, {-9, 2.7, 0.15}, {33, 3.4, 0.1}, {-27, 4.4, 0.07}, {6, 5.6, 0.05}};
+  std::vector<WaveComp> old = comps;
   waveHs = hs; waveLp = lp; waveDir = dir; comps.clear();
-  for (auto& c : C) {
+  double wsum = 0; for (auto& c : C) wsum += c[2];
+  double a0 = hs / std::sqrt(8.0);
+  for (int i = 0; i < 10; i++) {
+    const double* c = C[i];
     double L = lp / c[1], kk = 2 * PI / L, w = std::sqrt(9.81 * kk), d = (dir + c[0]) * D2R;
-    comps.push_back({std::sin(d), -std::cos(d), kk, w, hs * 0.5 * c[2] * 1.4, 0.55});
+    comps.push_back({std::sin(d), -std::cos(d), kk, w, a0 * std::sqrt(c[2] / wsum), 0.55, i * 1.7});
   }
   if (S.swellHs > 0.05) {  // long-period ocean swell, travelling away from where it came from
-    static const double SW[2][3] = {{0, 1.0, 0.75}, {14, 1.25, 0.35}};
+    static const double SW[2][3] = {{0, 1.0, 0.8}, {14, 1.25, 0.2}};
     for (auto& c : SW) {
       double L = 9.81 * S.swellTp * S.swellTp / (2 * PI) / c[1], kk = 2 * PI / L, w = std::sqrt(9.81 * kk), d = (S.swellFrom + 180 + c[0]) * D2R;
-      comps.push_back({std::sin(d), -std::cos(d), kk, w, S.swellHs * 0.5 * c[2], 0.25});
+      comps.push_back({std::sin(d), -std::cos(d), kk, w, S.swellHs / std::sqrt(8.0) * std::sqrt(c[2]), 0.25, c[0] * 0.1});
     }
   }
+  // phase continuity at the reference point: a wave whose length or direction drifts keeps its crest where it was
+  if (old.size() == comps.size())
+    for (size_t i = 0; i < comps.size(); i++) {
+      const WaveComp& o = old[i]; WaveComp& n = comps[i];
+      double po = o.k * (o.dx * waveRefX + o.dz * waveRefZ) - o.w * waveRefT + o.ph, pn = n.k * (n.dx * waveRefX + n.dz * waveRefZ) - n.w * waveRefT;
+      n.ph = std::fmod(po - pn, 2 * PI);
+    }
 }
 double waveHeight(double x, double z, double t) {
-  double h = 0; for (auto& c : comps) h += c.A * std::sin(c.k * (c.dx * x + c.dz * z) - c.w * t); return h;
+  double h = 0; for (auto& c : comps) h += c.A * std::sin(c.k * (c.dx * x + c.dz * z) - c.w * t + c.ph); return h;
 }
 static V2 oceanCurrent(double x, double z, double t);
 V2 currentAt(double x, double z) { return currentAt(x, z, lastT); }

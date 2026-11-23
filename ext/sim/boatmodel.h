@@ -47,6 +47,9 @@ struct BoatFrame {
   double sAt(double z) const { return (z - sternZ) / (bowZ - sternZ); }
 };
 
+// When rudderSink is set, buildBoatGeometry() puts each rudder blade in its own Geom there (with its pivot, x and z, in
+// rudderPivots) instead of the hull, so the renderer can turn it.
+extern std::vector<Geom>* rudderSink; extern std::vector<Vec3> rudderPivots;
 // Build the static model (hull, deck, appendages, standing rig); hullColor picks the fleet colour.
 void buildBoatGeometry(const BoatSpec& S, const BoatLook& look, uint32_t hullColor, Geom& out, BoatFrame& F);
 // Boom (in the boom frame: origin at the gooseneck, +z along the boom) incl. the vang strut down to the mast.
