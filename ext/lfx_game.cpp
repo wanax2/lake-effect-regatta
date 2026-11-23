@@ -518,6 +518,7 @@ class LfxGame : public RefCounted {
       else if (it->is_number()) d[it.key().c_str()] = it->get<double>();
       else if (it->is_string()) d[it.key().c_str()] = S8(it->get<std::string>());
     }
+    d["month"] = S8(mc.season);
     return d;
   }
   void set_cfg(const Dictionary& v) {
