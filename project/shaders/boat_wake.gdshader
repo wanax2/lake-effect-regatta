@@ -3,11 +3,24 @@
 shader_type spatial;
 render_mode blend_premul_alpha, depth_draw_never, cull_disabled, specular_disabled;
 uniform sampler2D foam_noise : repeat_enable, filter_linear_mipmap;
+uniform int w_n = 0;                       // the water's waves (same as water.gdshader): 0 = the mesh already rides them
+uniform vec2 w_dir[14];
+uniform float w_k[14];
+uniform float w_a[14];
+uniform float w_ph[14];
+uniform vec2 cam_xz = vec2(0.0);
 varying vec3 wp;
 
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	// the water surface is drawn from a coarser grid than the simulation's waves: pull the foam 1.2 % towards the eye
+	// ride the rendered water exactly: the same sum (and the same fade with distance) as the water surface
+	vec2 p = wp.xz - cam_xz; float dist = length(p); float h = 0.0;
+	for (int i = 0; i < w_n; i++) {
+		float fade = 1.0 - smoothstep(0.5, 1.4, w_k[i] * dist * 0.05);
+		h += fade * w_a[i] * sin(w_k[i] * dot(w_dir[i], p) + w_ph[i]);
+	}
+	VERTEX.y += h; wp.y += h;
+	// the water surface is drawn from a grid (linear between its vertices): pull the foam 1.2 % towards the eye
 	// (same place on screen, a little nearer in depth) so it never sinks under the rendered surface
 	vec4 vp = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	vp.xyz *= 0.988;

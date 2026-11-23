@@ -768,18 +768,15 @@ class LfxWorld : public RefCounted {
     d["fog_base"] = fogBase; d["fog_drift"] = drift; d["fog_sigma"] = fogSigma; d["fog_vis"] = vis;
     return d;
   }
-  // Fog extinction (1/m) on an n x n grid round (cx, cz) in scene coordinates: patchy banks drifting with the wind.
+  // Fog extinction (1/m) on an n x n grid round (cx, cz) in scene coordinates: the simulation's own visibility field
+  // (banks drifting with the wind, burning off near a warm shore), 3 / visibility = 5 % contrast at that distance.
   PackedFloat32Array fog_field(double cx, double cz, double size, int n) {
     PackedFloat32Array out; if (n <= 0) return out; out.resize((int64_t)n * n); float* o = out.ptrw();
-    double t = simTime(), base = Env::S.fogVis; if (over.has("fog_vis")) base = over["fog_vis"];
-    double a = Env::S.twd * D2R, adv = Env::S.tws * 0.8 * t, cell = size / n;
+    double t = simTime(), cell = size / n; bool forced = over.has("fog_vis"); double fv = forced ? (double)over["fog_vis"] : 0;
     for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
       double x = cx + ox - size / 2 + (i + 0.5) * cell, z = cz + oz - size / 2 + (j + 0.5) * cell;
-      if (base <= 0) { o[j * n + i] = 0; continue; }
-      double px = x + std::sin(a) * adv, pz = z - std::cos(a) * adv;
-      double patch = Env::N(px / 6000 + 13.3, pz / 6000 + 41.7);
-      double land = Geo::coarseSD(x, z) < -300 ? 0.25 : 1.0;   // banks thin out over land
-      o[j * n + i] = (float)(3.0 / (base * (0.45 + 3.5 * smooth(0.45, 0.85, patch))) * land);
+      double vis = forced ? fv * (0.6 + 0.9 * Env::N(x / 6000 + 13.3, z / 6000 + 41.7)) : Env::visibility(x, z, t);
+      o[j * n + i] = vis < 1e8 ? (float)(3.0 / std::max(20.0, vis)) : 0.0f;
     }
     return out;
   }

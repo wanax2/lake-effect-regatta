@@ -3,6 +3,8 @@
 // signal flags, and moored boats. Local boat frame: x starboard, y up from the waterline, z aft.
 // Ported from the v1.7 renderer (BoatModel, World::drawWake) with the alpha-3 smoothing of the rig.
 #include "lfx_common.h"
+#include <array>
+#include <memory>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 
 #include "sim/boatmodel.h"
@@ -123,29 +125,51 @@ void shapeSails(const Boat& b, const Vis& V, const BoatFrame& F, const BoatLook&
     double leechFl = clampd((b.twist - 0.65) / 0.35, 0, 1) * clampd(aws / 6, 0, 1) * (1 - flog);
     double backwind = isMain && S.jib.present ? clampd((V.aJ - V.aM - 10) / 10, 0, 1) * (1 - flog) * (1 - lift) : 0;
     double cunn = b.cunningham;
+    // The surface is sampled row by row (v up the luff, u along the chord): terms of v alone are cached per row and
+    // terms of u alone in a small table, so a vertex costs a few multiplies instead of three pow, an exp and 8 sin.
+    struct RowC { double v = -1, chord, dx, dz, vk, y0, lpx, lpz, sinB, wleech, liftY; };
+    struct ColC { double u = -1, su, inB, ex, u6, sinU; };
+    auto row = std::make_shared<RowC>(); auto cols = std::make_shared<std::array<ColC, 64>>();
+    const double ph = flapPh, sph13 = std::sin(ph * 1.3);
+    const double reach = 0.05 + 0.55 * lift * lift, rinv = 1.0 / std::max(0.02, reach);
     return std::function<Vec3(double, double)>([=](double u, double v) {
-      Vec3 lp = tack + (head - tack) * (float)v;
-      if (bend > 0) lp.z -= (float)(bend * 0.022 * luffLen * std::sin(PI * v));
-      double chord;
-      if (!isMain) chord = foot * (1 - v) * (1 - 0.06 * v);
-      else if (sprit) chord = foot * (1 - 0.12 * v);
-      else chord = foot * ((1 - v) * (1 - 0.06 * v) + headW * std::pow(v, 1.5) + roach * std::sin(PI * std::pow(v, 0.85)) * (1 - 0.35 * v));
-      double a = ang + side * twistMax * v * v, dx = std::sin(a), dz = std::cos(a), c = chord * u;
-      double vk = 1 + 0.2 * v;
-      vk *= 1 + (footK - 1) * (1 - v) * (1 - v);
-      vk *= 1 - 0.35 * bend * v;
-      vk *= 1 - 0.25 * cunn * v * v;
-      double off = camber * chord * std::sin(PI * std::pow(std::max(u, 1e-6), pw)) * vk;
-      double reach = 0.05 + 0.55 * lift * lift, inBubble = 1 - std::min(1.0, u / std::max(0.02, reach));
-      double bubble = lift * inBubble * inBubble * (1 - flog);
+      RowC& R = *row;
+      if (v != R.v) {
+        R.v = v;
+        Vec3 lp = tack + (head - tack) * (float)v;
+        if (bend > 0) lp.z -= (float)(bend * 0.022 * luffLen * std::sin(PI * v));
+        double chord;
+        if (!isMain) chord = foot * (1 - v) * (1 - 0.06 * v);
+        else if (sprit) chord = foot * (1 - 0.12 * v);
+        else chord = foot * ((1 - v) * (1 - 0.06 * v) + headW * v * std::sqrt(v) + roach * std::sin(PI * std::pow(v, 0.85)) * (1 - 0.35 * v));
+        double a = ang + side * twistMax * v * v;
+        double vk = 1 + 0.2 * v;
+        vk *= 1 + (footK - 1) * (1 - v) * (1 - v);
+        vk *= 1 - 0.35 * bend * v;
+        vk *= 1 - 0.25 * cunn * v * v;
+        R.chord = chord; R.dx = std::sin(a); R.dz = std::cos(a); R.vk = vk; R.lpx = lp.x; R.lpz = lp.z;
+        R.y0 = lp.y; R.liftY = isMain ? std::sin(lift0) * (1 - v) * (1 - v) : 0;
+        R.sinB = backwind > 0 ? std::sin(PI * std::min(1.0, v * 1.3 + 0.1)) : 0;
+        R.wleech = std::sin(ph * 1.3 + v * 9) * 0.03 * leechFl * v; (void)sph13;
+      }
+      ColC& C = (*cols)[(size_t)(u * 997.0) & 63];
+      if (C.u != u) {
+        C.u = u; C.su = std::sin(PI * std::pow(std::max(u, 1e-6), pw));
+        double ib = 1 - std::min(1.0, u * rinv); C.inB = ib * ib;
+        C.ex = backwind > 0 ? std::exp(-u * 7) : 0; double u3 = u * u * u; C.u6 = u3 * u3; C.sinU = std::sin(PI * u);
+      }
+      double chord = R.chord, c = chord * u;
+      double off = camber * chord * C.su * R.vk;
+      double bubble = lift * C.inB * (1 - flog);
       off *= 1 - 1.6 * bubble;
-      if (backwind > 0) off *= 1 - 1.4 * backwind * std::exp(-u * 7) * std::sin(PI * std::min(1.0, v * 1.3 + 0.1));
-      double ph = flapPh;
-      double rip = std::sin(ph + u * 9 - v * 4) * 0.5 + std::sin(ph * 1.61 - u * 13 + v * 7) * 0.5;
-      off += rip * chord * (0.05 * bubble + 0.1 * flog * std::sin(PI * u) * (0.5 + u));
-      off += std::sin(ph * 1.3 + v * 9) * chord * 0.03 * leechFl * std::pow(u, 6) * v;
-      double y = lp.y - (isMain ? 0 : u * 0.02) + (isMain ? c * std::sin(lift0) * (1 - v) * (1 - v) : 0);
-      return Vec3{(float)(lp.x + dx * c + dz * off * side), (float)y, (float)(lp.z + dz * c - dx * off * side)};
+      if (backwind > 0) off *= 1 - 1.4 * backwind * C.ex * R.sinB;
+      if (bubble > 1e-4 || flog > 1e-4) {
+        double rip = std::sin(ph + u * 9 - v * 4) * 0.5 + std::sin(ph * 1.61 - u * 13 + v * 7) * 0.5;
+        off += rip * chord * (0.05 * bubble + 0.1 * flog * C.sinU * (0.5 + u));
+      }
+      off += R.wleech * chord * C.u6;
+      double y = R.y0 - (isMain ? 0 : u * 0.02) + c * R.liftY;
+      return Vec3{(float)(R.lpx + R.dx * c + R.dz * off * side), (float)y, (float)(R.lpz + R.dz * c - R.dx * off * side)};
     });
   };
   auto clothCol = [&](bool) {
@@ -412,7 +436,7 @@ class LfxBoats : public RefCounted {
   std::vector<Model> models; int gen = -1;
   struct WP { double x, z, fx, fz, u, age; };
   struct BoatFx { std::vector<WP> pts; double acc = 0, lastBowH = 0; bool has = false; };
-  std::vector<BoatFx> fx; uint32_t fxRng = 777;
+  std::vector<BoatFx> fx; uint32_t fxRng = 777; bool gpuWaves = false;   // gpuWaves: the wake shader adds the wave height itself
   PackedByteArray vbuf;
 
   Sim* sim() {
@@ -449,7 +473,9 @@ class LfxBoats : public RefCounted {
     if (!mesh) return false;
     int nv = (int)(g.v.size() / 9), ni = (int)g.i.size();
     uint64_t h = 1469598103934665603ull;
-    auto mix = [&](const void* p, size_t n) { const unsigned char* c = (const unsigned char*)p; for (size_t k = 0; k < n; k++) { h ^= c[k]; h *= 1099511628211ull; } };
+    // what decides whether the buffer can be updated in place: colours, uv/kind and indices (4-byte words, all of them)
+    auto mixw = [&](uint32_t x) { h = (h ^ x) * 0x100000001b3ull; h ^= h >> 29; };
+    auto mix = [&](const void* p, size_t n) { const uint32_t* c = (const uint32_t*)p; for (size_t k = 0; k < n / 4; k++) mixw(c[k]); };
     for (int k = 0; k < nv; k++) mix(&g.v[(size_t)k * 9 + 6], 12);
     if (uvk && !uvk->empty()) mix(uvk->data(), uvk->size() * sizeof(float));
     if (ni) mix(g.i.data(), (size_t)ni * sizeof(g.i[0]));
@@ -491,6 +517,7 @@ class LfxBoats : public RefCounted {
     ClassDB::bind_method(D_METHOD("far_crew_mesh"), &LfxBoats::far_crew_mesh);
     ClassDB::bind_method(D_METHOD("far_crew", "i"), &LfxBoats::far_crew);
     ClassDB::bind_method(D_METHOD("wake", "cam", "dt"), &LfxBoats::wake);
+    ClassDB::bind_method(D_METHOD("set_gpu_waves", "on"), &LfxBoats::set_gpu_waves);
     ClassDB::bind_method(D_METHOD("mark_meshes"), &LfxBoats::mark_meshes);
     ClassDB::bind_method(D_METHOD("marks"), &LfxBoats::marks);
     ClassDB::bind_method(D_METHOD("flags"), &LfxBoats::flags);
@@ -573,6 +600,7 @@ class LfxBoats : public RefCounted {
 
   // Wakes of every boat near the camera in one mesh (stern track, Kelvin arms), plus the spray to emit this frame.
   // Mesh: v, c (r = 1 turbulent foam / 0 thin wave crest, a = strength), uv (x across 0..1, y age s). Spray: sp_pos, sp_vel, sp_size.
+  void set_gpu_waves(bool on) { gpuWaves = on; }
   Dictionary wake(const Vector3& cam, double dt) {
     Dictionary d; Sim* s = sim(); if (!s) return d;
     Session& ss = session(); double gx = ss.ox, gz = ss.oz;
@@ -580,7 +608,7 @@ class LfxBoats : public RefCounted {
     if (fx.size() != s->boats.size()) fx.assign(s->boats.size(), BoatFx{});
     auto rnd = [&]() { fxRng = fxRng * 1664525u + 1013904223u; return (fxRng >> 8) / 16777216.0; };
     std::vector<Vector3> v, spPos, spVel; std::vector<Color> c; std::vector<Vector2> uv; std::vector<float> spSize; v.reserve(8192); c.reserve(8192); uv.reserve(8192);
-    auto y = [&](double x, double z) { return (float)(Env::waveHeight(x, z, t) + 0.05); };
+    const bool flat = gpuWaves; auto y = [&](double x, double z) { return flat ? 0.05f : (float)(Env::waveHeight(x, z, t) + 0.05); };
     struct Edge { double ax, az, bx, bz; float ay, by; double alpha, age; };
     auto emit = [&](const Edge& P, const Edge& Q, float kind) {
       if (P.alpha <= 0.003 && Q.alpha <= 0.003) return;

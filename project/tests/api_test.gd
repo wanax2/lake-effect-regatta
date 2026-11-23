@@ -47,7 +47,10 @@ func _init() -> void:
 	print("scenery ms ", Time.get_ticks_msec() - t0, " ", sc.get("stats", {}))
 	var wx: Dictionary = w.weather(Vector3.ZERO); ok(wx.has("sun_elev") and wx.has("fog_drift"), "weather keys")
 	print("weather tws ", wx.tws, " cloud ", wx.cloud, " vis ", wx.visibility)
-	ok(w.fog_field(0, 0, 4000, 16).size() == 256, "fog field")
+	var ff: PackedFloat32Array = w.fog_field(0, 0, 16000, 32); ok(ff.size() == 1024, "fog field")
+	var fmax: = 0.0
+	for x in ff: fmax = maxf(fmax, x)
+	print("fog base ", wx.fog_base, " field max ", fmax, " (1/m; 0 = clear)")
 	var b = ClassDB.instantiate("LfxBoats"); ok(b.ready(), "boats ready")
 	var n: int = b.count(); print("boats ", n)
 	for i in n: ok(b.model_data(i).has("hull"), "model_data %d" % i)

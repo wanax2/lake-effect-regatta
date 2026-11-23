@@ -34,6 +34,7 @@ var lw: Object
 var quality: Dictionary = TIERS["medium"].duplicate()
 var quality_name: = "medium"
 var weather: Dictionary = {}
+var peak: = {}   # worst frame (usec) per part, and how many frames over 4 ms
 var venue: Dictionary = {}
 var terrain: Node3D
 var built: Node3D
@@ -124,11 +125,20 @@ func update(cam: Camera3D, dt: float) -> void :
 	if int(weather.flash_serial) != last_serial:
 		if last_serial >= 0: lightning.emit(float(weather.flash_dist), int(weather.flash_serial))
 		last_serial = int(weather.flash_serial)
+	var q0: = Time.get_ticks_usec()
 	sky.update(cam, dt, weather)
+	var q1: = Time.get_ticks_usec()
 	terrain.update(cam_pos, dt, weather)
+	var q2: = Time.get_ticks_usec()
 	_poll(2)
+	var q3: = Time.get_ticks_usec()
 	water.update(cam_pos, dt, weather)
+	var q4: = Time.get_ticks_usec()
 	built.update(cam_pos, dt, weather)
+	var q5: = Time.get_ticks_usec()
+	for kv in [["sky", q1 - q0], ["terrain", q2 - q1], ["chunks", q3 - q2], ["water", q4 - q3], ["built", q5 - q4]]:
+		peak[kv[0]] = maxi(int(peak.get(kv[0], 0)), kv[1])
+		if kv[1] > 4000: peak[kv[0] + "_n4ms"] = int(peak.get(kv[0] + "_n4ms", 0)) + 1
 
 
 
@@ -162,7 +172,7 @@ func stats() -> Dictionary:
 	var avg: = 0.0; var mx: = 0.0
 	for m in chunk_ms: avg += m;mx = max(mx, m)
 	if chunk_ms.size() > 0: avg /= chunk_ms.size()
-	return {"quality": quality_name, "chunks": terrain.chunks.size(), "chunk_ms_avg": avg, "chunk_ms_max": mx, "trees": terrain.tree_count, "pending": lw.pending(), 
+	return {"quality": quality_name, "chunks": terrain.chunks.size(), "chunk_ms_avg": avg, "chunk_ms_max": mx, "trees": terrain.tree_count, "trees_check": terrain.count_trees(), "pending": lw.pending(), 
 		"draw_calls": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), "primitives": Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), 
 		"objects": Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME), "video_mem_mb": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, 
 		"fps": Engine.get_frames_per_second(), "buildings": built.building_count, "lights": built.lights.size()}

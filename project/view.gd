@@ -12,6 +12,7 @@ const TIER_NAMES: = ["low", "medium", "high", "ultra"]
 
 var sim: Object
 var prof: = {}
+var peak: = {}   # worst frame (usec) per part
 var game: Object
 var world: Node3D
 var fleet: Node3D
@@ -42,7 +43,7 @@ func build(sim_: Object, game_: Object, opts: Dictionary = {}) -> bool:
 		if String(opts.get("weather", "")) != "": world.weather_preset(String(opts.weather))
 	if tl: print("TIME world.setup ", Time.get_ticks_msec() - t0);t0 = Time.get_ticks_msec()
 	fleet = Fleet.new();fleet.name = "Fleet";add_child(fleet)
-	if not fleet.setup({"quality": boat_lod(g), "foam_noise": world.water.foam_tex if world else null}):
+	if not fleet.setup({"quality": boat_lod(g), "foam_noise": world.water.foam_tex if world else null, "water": world.water if world else null}):
 		fleet.queue_free();fleet = null
 	else:
 		ro = RaceObjects.new();ro.name = "RaceObjects";add_child(ro)
@@ -121,6 +122,9 @@ func update(dt: float, cam: Camera3D) -> void :
 		_update_ghost(cr);_update_laylines(cr, cp)
 	var t4: = Time.get_ticks_usec()
 	prof["fleet"] = prof.get("fleet", 0) + t1 - t0;prof["raceobj"] = prof.get("raceobj", 0) + t2 - t1;prof["world"] = prof.get("world", 0) + t3 - t2;prof["lay"] = prof.get("lay", 0) + t4 - t3;prof["n"] = prof.get("n", 0) + 1
+	if _frame > 120:   # worst single frame per part (hitches), after the start-up loading
+		for kv in [["fleet", t1 - t0], ["world", t3 - t2], ["raceobj", t2 - t1], ["lay", t4 - t3]]: peak[kv[0]] = maxi(int(peak.get(kv[0], 0)), kv[1])
+		if t4 - t0 > 8000: peak["over8ms"] = int(peak.get("over8ms", 0)) + 1
 
 func weather() -> Dictionary:
 	return world.weather if world else {}
@@ -149,7 +153,7 @@ func swap_sim(sim_: Object, g: Dictionary) -> bool:
 	fleet = Fleet.new();fleet.name = "Fleet";
 	if old: old.name = "FleetOld";old.clear();old.queue_free()
 	add_child(fleet)
-	if not fleet.setup({"quality": boat_lod(g), "foam_noise": world.water.foam_tex}):
+	if not fleet.setup({"quality": boat_lod(g), "foam_noise": world.water.foam_tex, "water": world.water}):
 		fleet.queue_free();fleet = null;return false
 	if ro: ro.api = fleet.api
 	gfx_key = "";apply_settings(g)

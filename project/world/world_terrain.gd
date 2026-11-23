@@ -65,9 +65,14 @@ func apply_quality(q: Dictionary) -> void :
 	var new_r: = [2 if dd < 1.2 else 3, 2 if dd < 1.4 else 3, 2 if dd < 0.8 else (3 if dd < 1.4 else 4)]
 	near_range = q.get("tree_near", 240.0)
 	tree_mat.set_shader_parameter("leaf_cut", 0.0 if int(q.get("buildings", 1)) == 0 else 1.0)
-	if new_density != density or new_n != cells_n or new_r != radius:
-		density = new_density;cells_n = new_n;radius = new_r
-		flush()
+	# A change of tier (auto-quality steps mid-race) must not blank the world: a new draw distance only adds or drops
+	# the outer rings, and new tree density / mesh detail rebuilds the near ring in place, each old chunk staying on
+	# screen until its replacement is ready.
+	if new_r != radius:
+		radius = new_r;wanted_dirty = true
+	if new_density != density or new_n != cells_n:
+		density = new_density;cells_n = new_n
+		_rebuild_near()
 	else:
 		for c in chunks.values():
 			if c.node != null and int(c.level) == 0: _set_ranges(c.node)
@@ -77,10 +82,30 @@ func flush() -> void :
 	for c in chunks.values():
 		ids.append(int(c.id))
 		if c.node != null: c.node.queue_free()
+		if c.has("old") and is_instance_valid(c.old): c.old.queue_free()
 	lw.cancel(ids);chunks.clear();by_id.clear();tree_count = 0
 	for l in 3: centre[l] = Vector2i(1 << 30, 0)
 	for l in 3: mats[l].set_shader_parameter("hole", Vector4(0, 0, 0, 0))
 	wanted_dirty = true
+
+func _rebuild_near() -> void :
+	var ids: = PackedInt32Array()
+	for k in chunks:
+		var ch: Dictionary = chunks[k]
+		if int(ch.level) != 0: continue
+		if ch.node == null: ids.append(int(ch.id))
+		elif not ch.has("old"): ch["old"] = ch.node;ch["old_trees"] = int(ch.get("trees", 0))
+		elif ch.node != ch.old: ch.node.queue_free()   # a replacement already arrived but is itself out of date
+		by_id.erase(int(ch.id))
+		var id: = next_id;next_id += 1
+		ch.id = id;ch.node = null;by_id[id] = k
+		lw.request_chunk(id, int(ch.i) * LEVELS[0].size, int(ch.j) * LEVELS[0].size, LEVELS[0].size, cells_n, 0, density, true)
+	if ids.size() > 0: lw.cancel(ids)
+
+func _drop_old(ch: Dictionary) -> void :
+	if ch.has("old"):
+		if is_instance_valid(ch.old): ch.old.queue_free()
+		tree_count -= int(ch.old_trees);ch.erase("old");ch.erase("old_trees")
 
 func _key(l: int, i: int, j: int) -> String: return "%d:%d:%d" % [l, i, j]
 
@@ -105,6 +130,7 @@ func want(pos: Vector3) -> void :
 		var ids: = PackedInt32Array()
 		for k in drop:
 			var ch: Dictionary = chunks[k]
+			_drop_old(ch)
 			if ch.node != null:
 				tree_count -= int(ch.get("trees", 0));ch.node.queue_free()
 			else: ids.append(int(ch.id))
@@ -118,6 +144,13 @@ func want(pos: Vector3) -> void :
 		chunks[_key(l, q[2], q[3])] = {"id": id, "level": l, "i": q[2], "j": q[3], "node": null}
 		by_id[id] = _key(l, q[2], q[3])
 		lw.request_chunk(id, q[2] * size, q[3] * size, size, cells_n if l == 0 else 64, l, density, true)
+
+func count_trees() -> int:   # recount from the chunks on screen (tree_count is kept incrementally)
+	var n: = 0
+	for c in chunks.values():
+		if c.node != null: n += int(c.get("trees", 0))
+		elif c.has("old"): n += int(c.old_trees)
+	return n
 
 func near_complete() -> bool:
 	for c in chunks.values():
@@ -191,6 +224,7 @@ func chunk_result(r: Dictionary) -> void :
 			var n: = _mmi(r.houses, prop_mesh[PROP_HOUSE], house_mat, true);n.visibility_range_end = 5000.0;root.add_child(n)
 		ch["trees"] = int(r.trees);tree_count += int(r.trees)
 	add_child(root)
+	_drop_old(ch)
 	ch.node = root
 	_update_holes()
 

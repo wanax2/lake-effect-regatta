@@ -84,6 +84,7 @@ class LfxSim : public RefCounted {
     ClassDB::bind_method(D_METHOD("waves", "cam_pos"), &LfxSim::waves);
     ClassDB::bind_method(D_METHOD("wave_height", "pos"), &LfxSim::wave_height);
     ClassDB::bind_method(D_METHOD("gust_grid", "cx", "cz", "size", "n"), &LfxSim::gust_grid);
+    ClassDB::bind_method(D_METHOD("gust_rows", "cx", "cz", "size", "n", "row0", "rows"), &LfxSim::gust_rows);
     ClassDB::bind_method(D_METHOD("env"), &LfxSim::env);
   }
 
@@ -190,6 +191,19 @@ class LfxSim : public RefCounted {
       double x = cx + ox - size / 2 + (i + 0.5) * cell, z = cz + oz - size / 2 + (j + 0.5) * cell;
       DepthInfo dd = Geo::depthAt(x, z);
       o[j * n + i] = dd.depth < 0 ? 1.0f : (float)clampd(Env::windAt(x, z, t).tws / base, 0.2, 2.2);
+    }
+    return out;
+  }
+  // Rows row0 .. row0+rows-1 of the same grid, so the water can build it a few rows per frame (no hitch).
+  PackedFloat32Array gust_rows(double cx, double cz, double size, int n, int row0, int rows) const {
+    PackedFloat32Array out; if (!sim || n <= 0) return out;
+    row0 = std::max(0, std::min(n, row0)); rows = std::max(0, std::min(n - row0, rows)); out.resize((int64_t)n * rows);
+    double t = sim->t, cell = size / n, base = std::max(0.5, Env::S.tws);
+    float* o = out.ptrw();
+    for (int j = row0; j < row0 + rows; j++) for (int i = 0; i < n; i++) {
+      double x = cx + ox - size / 2 + (i + 0.5) * cell, z = cz + oz - size / 2 + (j + 0.5) * cell;
+      DepthInfo dd = Geo::depthAt(x, z);
+      o[(j - row0) * n + i] = dd.depth < 0 ? 1.0f : (float)clampd(Env::windAt(x, z, t).tws / base, 0.2, 2.2);
     }
     return out;
   }

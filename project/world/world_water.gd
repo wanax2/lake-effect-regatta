@@ -16,7 +16,12 @@ var bed_tex: ImageTexture
 var bed_at: = Vector2(1000000000000.0, 1000000000000.0)
 var bed_pending: = false
 var rings: = 0
+var riders: Array = []   # other materials that ride the waves (the wakes): get the same wave uniforms
 const GUST_N: = 64
+const GUST_ROWS: = 2   # rows of the gust map per frame: a fresh map every 32 frames (half a second)
+var gust_row: = -1
+var gust_at: = Vector2.ZERO
+var gust_buf: = PackedFloat32Array()
 const GUST_SIZE: = 3200.0
 const BED_N: = 160
 const BED_SIZE: = 4800.0
@@ -89,6 +94,10 @@ func update(cam: Vector3, dt: float, wx: Dictionary) -> void :
 	mat.set_shader_parameter("w_n", n);mat.set_shader_parameter("w_dir", dir);mat.set_shader_parameter("w_k", k)
 	mat.set_shader_parameter("w_a", a);mat.set_shader_parameter("w_ph", ph);mat.set_shader_parameter("w_w", om)
 	mat.set_shader_parameter("cam_xz", Vector2(cam.x, cam.z))
+	for r in riders:
+		if r != null:
+			r.set_shader_parameter("w_n", n);r.set_shader_parameter("w_dir", dir);r.set_shader_parameter("w_k", k)
+			r.set_shader_parameter("w_a", a);r.set_shader_parameter("w_ph", ph);r.set_shader_parameter("cam_xz", Vector2(cam.x, cam.z))
 	var t: float = wx.get("time", 0.0)
 	mat.set_shader_parameter("sim_time", fmod(t, 3600.0))
 	var twd: = deg_to_rad(float(wx.get("twd", 200.0)))
@@ -100,13 +109,19 @@ func update(cam: Vector3, dt: float, wx: Dictionary) -> void :
 	mat.set_shader_parameter("ambient", world.sky.day_amount)
 	mesh_node.global_position = Vector3(cam.x, 0, cam.z)
 
-	gust_t += dt
-	if gust_t > 0.3:
-		gust_t = 0.0
-		var g: PackedFloat32Array = sim.gust_grid(cam.x, cam.z, GUST_SIZE, GUST_N)
-		if g.size() == GUST_N * GUST_N:
-			gust_img.set_data(GUST_N, GUST_N, false, Image.FORMAT_RF, g.to_byte_array());gust_tex.update(gust_img)
-			mat.set_shader_parameter("gust_center", Vector2(cam.x, cam.z));mat.set_shader_parameter("gust_size", GUST_SIZE)
+	# the gust map is built a few rows per frame (a whole grid at once was a 5-20 ms hitch three times a second)
+	if gust_row < 0:
+		gust_row = 0;gust_at = Vector2(cam.x, cam.z);gust_buf = PackedFloat32Array()
+	var rows: int = mini(GUST_ROWS, GUST_N - gust_row)
+	if sim.has_method("gust_rows"):
+		gust_buf.append_array(sim.gust_rows(gust_at.x, gust_at.y, GUST_SIZE, GUST_N, gust_row, rows));gust_row += rows
+	else:
+		gust_buf = sim.gust_grid(gust_at.x, gust_at.y, GUST_SIZE, GUST_N);gust_row = GUST_N
+	if gust_row >= GUST_N:
+		if gust_buf.size() == GUST_N * GUST_N:
+			gust_img.set_data(GUST_N, GUST_N, false, Image.FORMAT_RF, gust_buf.to_byte_array());gust_tex.update(gust_img)
+			mat.set_shader_parameter("gust_center", gust_at);mat.set_shader_parameter("gust_size", GUST_SIZE)
+		gust_row = -1
 
 	if not bed_pending and Vector2(cam.x, cam.z).distance_to(bed_at) > 600.0:
 		bed_at = Vector2(cam.x, cam.z);bed_pending = true

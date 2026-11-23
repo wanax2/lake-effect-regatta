@@ -585,12 +585,18 @@ func _soak() -> void :
 		if run_n % 3 == 1: game.action("kite");_toggle_lay()
 		if run_n % 4 == 2: game.action("tack")
 		if run_n == 5: perf.visible = true;_perf_log("soak")
+		if run_n == 2: aq_drop = 2;_apply_scale()   # a tier change mid-race (what auto-quality does on a slow machine)
+		if run_n == 3:
+			print("SOAK tier drop: ", view.stats() if view else {})
+			aq_drop = 0;_apply_scale()
 	if t >= float(opt.run):
 		if view:
 			var ps: = ""
 			for k in view.prof:
 				if k != "n": ps += "%s %.2f  " % [k, float(view.prof[k]) / maxf(1.0, float(view.prof.n)) / 1000.0]
 			print("PROF ms/frame  ", ps)
+			print("PEAK usec  ", view.peak)
+			if view.world: print("PEAK world usec  ", view.world.peak)
 			if view.fleet: print("PROF fleet usec/frame [sail shape, sail upload, crew shape, crew upload, wake] ", view.fleet.prof.map( func(x): return int(x / maxf(1.0, float(view.prof.n)))))
 		print("RUN OK  sim %.0f s  frames %d  %s" % [t, frame, view.stats() if view else {}])
 		_to_menu();get_tree().quit()
@@ -610,7 +616,7 @@ func _shots() -> void :
 	if frame == int(opt.frames):
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(opt.shot)
-		print("SHOT ", opt.shot, " state=", state_name(), " hud=", hud_data.get("clock_text", ""), " speed=", hud_data.get("speed", 0.0))
+		print("SHOT ", opt.shot, " state=", state_name(), " hud=", hud_data.get("clock_text", ""), " speed=", hud_data.get("speed", 0.0));if view: print("STATS ", view.stats())
 		if view and view._ghost: print("GHOST visible=", view._ghost.visible, " at ", view._ghost.position, " player ", view.fleet.boat_xform(view.fleet.player).origin)
 		if opt.perf == "true":
 			var v: Node3D = view if view else bview

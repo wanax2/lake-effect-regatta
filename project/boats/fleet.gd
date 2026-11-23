@@ -68,6 +68,9 @@ func setup(opts: Dictionary = {}) -> bool:
 	if OS.get_environment("LFX_TEST_KITE") != "": api.set_kite(player, true, true)
 	_build_far_crew()
 	_build_wake(opts.get("foam_noise", null))
+	var water = opts.get("water", null)
+	if water != null:   # the wake shader rides the water's waves on the GPU (exactly on the drawn surface, and no per-vertex wave sums here)
+		water.riders = [_wake_mat];api.set_gpu_waves(true)   # one fleet at a time
 	if _spray_on: _build_spray()
 	return true
 
