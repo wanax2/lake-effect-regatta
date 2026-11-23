@@ -1,0 +1,241 @@
+// Lake / sea surface. The mesh follows the camera; the wave components are the simulation's own (LfxSim.waves),
+// so the boats ride exactly the water that is drawn. Everything else here is how that water looks:
+// screen-space + sky reflection, refraction with depth absorption, light through the crests, whitecaps (Monahan
+// coverage for the local wind), lingering foam, the surf line, wind streaks, puffs and lulls, rain rings.
+shader_type spatial;
+render_mode cull_back, depth_draw_always, specular_schlick_ggx;
+
+uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
+uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
+uniform sampler2D ripple_a : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D ripple_b : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D foam_noise : repeat_enable, filter_linear_mipmap;
+uniform sampler2D gust_tex : repeat_disable, filter_linear;      // local wind / mean wind round gust_center
+uniform vec2 gust_center = vec2(0.0);
+uniform float gust_size = 3000.0;
+uniform float gust_view = 0.0;                                   // 1: exaggerate the wind on the water (the G key)
+uniform sampler2D bed_tex : repeat_disable, filter_linear;       // ground height round bed_center (negative = depth of water)
+uniform vec2 bed_center = vec2(0.0);
+uniform float bed_size = 0.0;                                    // 0: no depth map yet
+
+uniform int w_n = 0;
+uniform vec2 w_dir[14];
+uniform float w_k[14];
+uniform float w_a[14];
+uniform float w_ph[14];
+uniform float w_w[14];
+
+uniform vec2 cam_xz = vec2(0.0);          // world position of the mesh centre
+uniform vec2 wind_dir = vec2(0.0, 1.0);   // direction the wind blows towards
+uniform float wind_kn = 10.0;
+uniform float sim_time = 0.0;
+uniform vec3 sun_dir = vec3(0.3, 0.8, 0.3);       // towards the sun (or the moon at night), world space
+uniform vec3 sun_color = vec3(1.0);               // colour x energy of that light
+uniform float rain = 0.0;                          // 0..1
+uniform int ssr_steps = 16;                        // 0 = sky reflection only
+uniform vec3 deep_color : source_color = vec3(0.020, 0.105, 0.115);
+uniform vec3 shallow_color : source_color = vec3(0.055, 0.19, 0.165);
+uniform vec3 sss_color : source_color = vec3(0.06, 0.34, 0.27);
+uniform vec3 absorb = vec3(0.60, 0.32, 0.36);     // per metre: lake water takes the red out first
+uniform float ambient = 1.0;                       // 0.05 at night .. 1 by day (dims the body colour and foam)
+
+varying vec2 v_rel;
+varying float v_h;
+
+void vertex() {
+	vec2 p = VERTEX.xz;
+	float dist = length(p);
+	float h = 0.0;
+	for (int i = 0; i < w_n; i++) {
+		float fade = 1.0 - smoothstep(0.5, 1.4, w_k[i] * dist * 0.05);   // the grid coarsens with distance
+		h += fade * w_a[i] * sin(w_k[i] * dot(w_dir[i], p) + w_ph[i]);
+	}
+	VERTEX.y = h;
+	v_rel = p;
+	v_h = h;
+}
+
+float scene_depth(vec2 uv, mat4 inv_proj) {
+	float d = clamp(texture(depth_tex, uv).r, 0.0000002, 0.9999998);   // never the far plane itself: that divides by zero
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	vec4 v = inv_proj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+#else
+	vec4 v = inv_proj * vec4(uv * 2.0 - 1.0, d, 1.0);
+#endif
+	return clamp(-v.z / v.w, 0.0, 200000.0);
+}
+
+float hash21(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
+
+// expanding rings where raindrops land: returns a slope to add to the surface
+vec2 rain_rings(vec2 p, float t) {
+	vec2 acc = vec2(0.0);
+	for (int layer = 0; layer < 2; layer++) {
+		vec2 q = p * (layer == 0 ? 2.3 : 1.4) + float(layer) * 17.3;
+		vec2 cell = floor(q); vec2 f = fract(q) - 0.5;
+		float rnd = hash21(cell + float(layer) * 7.1);
+		float age = fract(t * (0.9 + 0.5 * rnd) + rnd * 7.0);
+		vec2 c = (vec2(hash21(cell + 1.7), hash21(cell + 9.2)) - 0.5) * 0.5;
+		float d = length(f - c);
+		float ring = sin((d - age * 0.45) * 60.0) * smoothstep(0.06, 0.0, abs(d - age * 0.45)) * (1.0 - age);
+		acc += normalize(f - c + 1e-5) * ring;
+	}
+	return acc;
+}
+
+void fragment() {
+	vec2 wxz = v_rel + cam_xz;
+	float dist = length(v_rel);
+	float foot = max(length(dFdx(v_rel)), length(dFdy(v_rel)));
+	// analytic slope of the simulated waves, and the same sea a little earlier (for the foam the crests leave behind)
+	vec2 slope = vec2(0.0);
+	float hs2 = 0.0, h_now = 0.0, h_lag = 0.0, h_lag2 = 0.0;
+	for (int i = 0; i < w_n; i++) {
+		float fade = 1.0 - smoothstep(0.7, 2.4, w_k[i] * foot);
+		float ph = w_k[i] * dot(w_dir[i], v_rel) + w_ph[i];
+		slope += fade * w_a[i] * w_k[i] * cos(ph) * w_dir[i];
+		h_now += w_a[i] * sin(ph);
+		h_lag += w_a[i] * sin(ph + w_w[i] * 1.1);
+		h_lag2 += w_a[i] * sin(ph + w_w[i] * 2.4);
+		hs2 += w_a[i] * w_a[i];
+	}
+	float hs = 4.0 * sqrt(hs2 * 0.5);
+	// the local wind: puffs and lulls travel with the simulation's gust field
+	float g = texture(gust_tex, (wxz - gust_center) / gust_size + 0.5).r;
+	g = mix(1.0, g, smoothstep(0.5, 0.42, max(abs(wxz.x - gust_center.x), abs(wxz.y - gust_center.y)) / gust_size));
+	float local_kn = wind_kn * g;
+	float ruffle = smoothstep(1.2, 9.0, local_kn) * (0.55 + 0.45 * smoothstep(9.0, 26.0, local_kn));   // 0 glassy .. 1 fully ruffled
+	// capillary ripples: three layers drifting downwind
+	vec2 drift = wind_dir * sim_time;
+	vec2 r1 = texture(ripple_a, wxz * 0.21 - drift * 0.09).xy * 2.0 - 1.0;
+	vec2 r2 = texture(ripple_b, wxz * 0.047 - drift * 0.05 + 0.37).xy * 2.0 - 1.0;
+	vec2 r3 = texture(ripple_a, wxz * 0.9 - drift * 0.22).xy * 2.0 - 1.0;
+	vec2 r4 = texture(ripple_b, wxz * 0.011 - drift * 0.012 + 0.11).xy * 2.0 - 1.0;
+	float close_in = 1.0 - smoothstep(6.0, 60.0, dist);
+	// ripples smaller than a pixel must not tilt the surface (far water would stop mirroring the sky): they fade out
+	// with the pixel's footprint on the water and come back as roughness instead
+	float k1 = 1.0 - smoothstep(1.5, 7.0, foot), k2 = 1.0 - smoothstep(6.0, 30.0, foot), k3 = 1.0 - smoothstep(0.3, 1.5, foot), k4 = 1.0 - smoothstep(25.0, 120.0, foot);
+	slope += (r1 * 0.20 * k1 + r2 * 0.17 * k2 + r3 * 0.12 * close_in * k3) * (0.04 + 1.25 * ruffle) + r4 * 0.03 * (0.3 + ruffle) * k4;
+	float unresolved = (1.0 - (k1 + k2) * 0.5) * (0.04 + 0.5 * ruffle);
+	if (rain > 0.01) slope += rain_rings(wxz, sim_time) * 0.35 * rain * (1.0 - smoothstep(25.0, 70.0, dist));
+	vec3 nw = normalize(vec3(-slope.x, 1.0, -slope.y));
+	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
+	vec3 view_w = normalize((INV_VIEW_MATRIX * vec4(normalize(VIEW), 0.0)).xyz);   // surface -> camera
+
+	// ---- what is under the surface
+	float surf = -VERTEX.z;
+	float thick0 = scene_depth(SCREEN_UV, INV_PROJECTION_MATRIX) - surf;
+	// refraction: the bed wobbles with the ripples, but things just under the surface (keels, rudders, mooring posts) stay where
+	// they are - the shift grows with the depth of water in front of what is seen, and a shifted sample that lands on something
+	// much nearer than the straight ray (the edge of an appendage) is dropped, so no copy of it appears in the open water beside it
+	vec2 ruv = SCREEN_UV + (VIEW_MATRIX * vec4(nw.x, 0.0, nw.z, 0.0)).xy * 0.03 * smoothstep(0.6, 4.0, thick0) / (1.0 + surf * 0.05);
+	float thick = scene_depth(ruv, INV_PROJECTION_MATRIX) - surf;
+	if (thick < 0.0 || thick < thick0 * 0.6 - 0.3) { ruv = SCREEN_UV; thick = thick0; }
+	thick = clamp(thick, 0.0, 5000.0);
+	thick0 = clamp(thick0, 0.0, 5000.0);
+	// charted depth of the water here (steadier than the view ray far from the camera)
+	float wd = 40.0;
+	if (bed_size > 0.0) {
+		vec2 buv = (wxz - bed_center) / bed_size + 0.5;
+		float inside = step(max(abs(buv.x - 0.5), abs(buv.y - 0.5)), 0.49);
+		wd = mix(40.0, max(0.0, -texture(bed_tex, buv).r), inside);
+	}
+	vec3 scene = textureLod(screen_tex, ruv, 0.0).rgb;
+	float cosv = clamp(dot(normalize(VIEW), NORMAL), 0.0, 1.0);
+	float fres = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
+	vec3 trans = exp(-absorb * thick * 3.2);
+	float opt = 1.0 - (trans.r + trans.g + trans.b) / 3.0;
+	trans *= 0.5 * exp(-thick * 0.45);   // surface scatter and the murk of lake water: a white keel a metre down is a dim shape, not a lamp
+	float body_depth = min(max(thick * max(cosv, 0.25), 0.0), wd);      // vertical water under this pixel
+	vec3 body = mix(shallow_color, deep_color, smoothstep(0.0, 4.5, body_depth));
+	body *= 1.0 - 0.34 * clamp(g - 1.0, -0.5, 0.9) * smoothstep(3.0, 9.0, wind_kn);   // puffs read darker, lulls paler
+	body *= 0.25 + 0.75 * ambient;
+
+	// ---- foam: whitecaps where the sea is breaking, what they leave behind, wind streaks, the surf line, hulls and walls
+	float fn = texture(foam_noise, wxz * 0.13 + drift * 0.02).r;
+	float fn2 = texture(foam_noise, wxz * 0.031 - drift * 0.01).r;
+	float fn3 = texture(foam_noise, wxz * 0.47 + drift * 0.03).r;
+	float fn4 = texture(foam_noise, wxz * 1.7 + drift * 0.04).r;
+	float u10 = local_kn * 0.5144;
+	float cover = clamp(3.84e-6 * pow(max(u10, 0.1), 3.41), 0.0, 0.25);      // Monahan & O'Muircheartaigh whitecap fraction
+	float breaking = smoothstep(0.0005, 0.012, cover) * smoothstep(3.0, 6.5, u10);
+	float lacy = fn2 * 0.35 + fn * 0.30 + fn3 * 0.2 + fn4 * 0.15;
+	float inv_hs = 1.0 / max(hs, 0.05);
+	float th = mix(0.86, 0.60, smoothstep(0.0, 0.08, cover));
+	float lace = smoothstep(0.38, 0.62, fn3 * 0.55 + fn4 * 0.45);                    // foam is lace, not paint
+	float crest = smoothstep(th, th + 0.10, h_now * inv_hs * 0.62 + lacy * 0.62) * (0.35 + 0.65 * lace);
+	float old1 = smoothstep(th, th + 0.10, h_lag * inv_hs * 0.62 + lacy * 0.62) * lace * smoothstep(0.35, 0.6, fn);
+	float old2 = smoothstep(th, th + 0.10, h_lag2 * inv_hs * 0.62 + lacy * 0.62) * lace * smoothstep(0.50, 0.7, fn);
+	float white = breaking * clamp(crest + 0.60 * old1 + 0.35 * old2, 0.0, 1.0);
+	// Langmuir streaks: foam and slick lines lying along the wind once it blows
+	vec2 wperp = vec2(-wind_dir.y, wind_dir.x);
+	vec2 suv = vec2(dot(wxz, wperp) * 0.055, dot(wxz, wind_dir) * 0.0022 - sim_time * 0.004);
+	float streak = smoothstep(0.62, 0.72, texture(foam_noise, suv).r + (fn3 - 0.5) * 0.10) * smoothstep(0.40, 0.62, fn3 * 0.55 + fn4 * 0.45) * smoothstep(0.35, 0.6, fn) * smoothstep(14.0, 24.0, local_kn) * (1.0 - smoothstep(150.0, 600.0, dist));
+	// the surf line: bands of foam running up the last half metre of water, from the charted depth and from the view ray
+	float lap = 0.5 + 0.5 * sin(sim_time * 1.1 + wxz.x * 0.21 + wxz.y * 0.17 + fn * 3.0);
+	float shore_d = thick0;
+	float surfline = smoothstep(0.22 + 0.30 * lap + 0.5 * clamp(hs, 0.0, 1.5), 0.0, shore_d) * smoothstep(0.38, 0.70, fn * 0.7 + fn3 * 0.3 + 0.25 * lap) * (0.45 + 0.55 * smoothstep(0.05, 0.5, hs));
+	float contact = smoothstep(0.10, 0.0, thick0) * (1.0 - smoothstep(40.0, 120.0, dist));
+	float foam = clamp(surfline * 0.85 + contact * 0.6 + white * 0.85 + streak * 0.16, 0.0, 1.0) * (1.0 - smoothstep(700.0, 2500.0, dist));
+	// far away the whitecaps are smaller than a pixel: they lift the sea's brightness instead
+	float far_white = breaking * cover * 2.2 * smoothstep(400.0, 2500.0, dist);
+
+	// ---- light through the crests: looking towards the sun, the thin water at the top of a wave glows green
+	float toward = pow(clamp(dot(-view_w, normalize(vec3(sun_dir.x, 0.0, sun_dir.z) + vec3(1e-4))), 0.0, 1.0), 3.0);
+	float lift = smoothstep(0.0, 0.5, h_now * inv_hs) * clamp(hs * 1.4, 0.0, 1.0);
+	vec3 sss = sss_color * sun_color * (0.10 + 0.9 * toward) * lift * smoothstep(-0.05, 0.25, sun_dir.y) * (1.0 - smoothstep(60.0, 500.0, dist)) * 0.32;
+
+	// ---- reflection. The engine's own sky reflection is weak at grazing angles, so the mirror image is taken from the
+	// picture itself: first a short march for things standing on or near the water (hulls, piers, the shore), then
+	// whatever lies where the reflected ray leaves for the distance - sky, cloud, a far shore or a skyline.
+	float hit = 0.0;
+	vec3 refl_col = vec3(0.0);
+	{
+		vec3 vdir = -normalize(VIEW);
+		vec3 n_ssr = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz, 0.55));   // the long reflection, not every ripple
+		vec3 rdir = reflect(vdir, n_ssr);
+		vec4 far_clip = PROJECTION_MATRIX * vec4(rdir, 0.0);
+		if (far_clip.w > 1e-4) {
+			vec2 uv = far_clip.xy / far_clip.w * 0.5 + 0.5;
+			// off the sides the edge of the picture stands in; off the top there is nothing to show and the engine's reflection takes over
+			float top_fade = 1.0 - smoothstep(0.90, 1.0, uv.y);
+			uv = clamp(uv, vec2(0.003), vec2(0.997));
+			if (top_fade > 0.0 && scene_depth(uv, INV_PROJECTION_MATRIX) > surf) {
+				hit = top_fade;
+				refl_col = min(textureLod(screen_tex, uv, 1.0 + 3.0 * clamp(unresolved * 2.0 + ruffle * 0.5, 0.0, 1.0)).rgb, vec3(6.0));
+			}
+		}
+		if (ssr_steps > 0 && rdir.z < 0.2) {
+			vec3 p = VERTEX;
+			float step_len = max(0.35, surf * 0.035);
+			float jitter = hash21(FRAGCOORD.xy + fract(sim_time) * 7.0);
+			p += rdir * step_len * jitter;
+			for (int i = 0; i < ssr_steps; i++) {
+				p += rdir * step_len;
+				step_len *= 1.30;
+				vec4 clip = PROJECTION_MATRIX * vec4(p, 1.0);
+				vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+				if (clip.w <= 0.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
+				float sd = scene_depth(uv, INV_PROJECTION_MATRIX);
+				float pd = -p.z;
+				if (sd < 150000.0 && pd > sd && pd - sd < max(2.0, step_len * 2.5 + pd * 0.04)) {
+					vec2 e = smoothstep(vec2(0.0), vec2(0.08), uv) * (1.0 - smoothstep(vec2(0.92), vec2(1.0), uv));
+					float h2 = e.x * e.y * (1.0 - smoothstep(float(ssr_steps) * 0.75, float(ssr_steps), float(i)));
+					refl_col = mix(refl_col, textureLod(screen_tex, uv, 0.0).rgb, h2);
+					hit = max(hit, h2);
+					break;
+				}
+			}
+		}
+	}
+	hit *= 1.0 - foam;
+
+	float lit_foam = 0.25 + 0.75 * ambient;
+	ALBEDO = mix(body * opt + vec3(far_white) * lit_foam, vec3(0.90) , foam);
+	EMISSION = (scene * trans * (1.0 - fres) + sss) * (1.0 - foam) + refl_col * fres * hit;
+	float gv = 1.0 - gust_view * clamp((g - 1.0) * 2.2, -0.5, 0.78);   // gust view: puffs dark, lulls pale
+	ALBEDO *= gv; EMISSION *= gv;
+	ROUGHNESS = mix(0.035 + 0.11 * ruffle + 0.06 * rain + unresolved * 0.30, 0.75, foam);
+	SPECULAR = 0.5;      // (the engine's sky reflection is only a few per cent; lamps, the sun and the moon still glitter)
+	METALLIC = 0.0;
+}

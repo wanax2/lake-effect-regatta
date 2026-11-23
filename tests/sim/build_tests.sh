@@ -1,0 +1,5 @@
+#!/bin/bash
+# Build the headless Linux test programs
+cd "$(dirname "$0")/.."
+CORE="src/ai.cpp src/terrainwind.cpp src/geo.cpp src/depth.cpp src/physics.cpp src/env.cpp src/race.cpp src/platform.cpp"
+g++ -O2 -std=c++17 -Ithird_party -o /tmp/ai_metrics $CORE tests/ai_metrics.cpp && g++ -O2 -std=c++17 -Ithird_party -o /tmp/sim_test $CORE tests/sim_test.cpp && g++ -O2 -std=c++17 -Ithird_party -o /tmp/ai_scen $CORE tests/ai_scenarios.cpp && g++ -O2 -std=c++17 -Ithird_party -o /tmp/venues_test $CORE tests/venues_test.cpp && g++ -O2 -std=c++17 -Ithird_party -o /tmp/world_test src/terrainwind.cpp src/geo.cpp src/depth.cpp src/physics.cpp src/env.cpp src/platform.cpp tests/world_test.cpp && g++ -O2 -std=c++17 -Ithird_party -o /tmp/climate_test $CORE tests/climate_test.cpp && g++ -O2 -std=c++17 -Ithird_party -o /tmp/rules_test $CORE tests/rules_test.cpp && g++ -O2 -std=c++17 -Ithird_party -o /tmp/terrainwind_test $CORE tests/terrainwind_test.cpp && g++ -O2 -std=c++17 -Ithird_party -o /tmp/start_test $CORE tests/start_test.cpp && g++ -O2 -std=c++17 -Ithird_party -o /tmp/liveweather_test $CORE src/liveweather.cpp tests/liveweather_test.cpp && echo ok
