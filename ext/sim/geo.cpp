@@ -195,6 +195,47 @@ Elev elevation(double x, double z) {
   if (r.sd > -2 && structureAt(x, z)) { Elev e = elevationBase(x, z, r); if (e.h > 0) { e.h = -2.0; e.sd = std::max(e.sd, 1.0); } e.structure = true; return e; }
   return elevationBase(x, z, r);
 }
+// Where the charts decide what is water, the land model still measures "distance inland" from the coarse coastline,
+// and the two can disagree by a kilometre: ground beside the charted waterline came out 30-100 m high, a cliff round
+// the lake with the docks at its foot. So near charted water the land is held under a bank profile measured from
+// the real waterline: a low shore that steepens into the hillside over about 400 m.
+static double shoreCap(double x, double z, const std::string& lake) {
+  static const bool off = std::getenv("LFX_NOCAP") != nullptr; if (off) return 1e9;   // (to compare against the uncapped land)
+  // Distance to the charted water from a cached field: 640 m tiles of nodes every 20 m (per thread), each built once
+  // from the water mask round it by a two-pass chamfer transform, then read with bilinear interpolation.
+  const double C = 20; const int T = 32, MG = 21, W = T + 1 + 2 * MG; const float FAR = 440;
+  static thread_local std::unordered_map<long long, std::vector<float>> tiles; static thread_local int ver = -1;
+  if (ver != regionVer) { tiles.clear(); ver = regionVer; }
+  double gx = x / C, gz = z / C; long long ix = (long long)std::floor(gx), iz = (long long)std::floor(gz);
+  long long tx = (long long)std::floor((double)ix / T), tz = (long long)std::floor((double)iz / T);
+  long long key = (tx << 32) ^ (tz & 0xffffffffLL);
+  auto it = tiles.find(key);
+  if (it == tiles.end()) {
+    std::vector<float> d((size_t)W * W, FAR); bool any = false;
+    for (int b = 0; b < W; b++) for (int a = 0; a < W; a++) {
+      double px = ((double)(tx * T + a - MG)) * C, pz = ((double)(tz * T + b - MG)) * C; double h; bool land, known; int src;
+      if (Depth::surveyed(px, pz, lake, h, land, known, src) && !land) { d[(size_t)b * W + a] = 0; any = true; }
+    }
+    std::vector<float> out;
+    if (any) {
+      const float o = (float)C, g = (float)(C * 1.41421356);
+      auto relax = [&](int a, int b, int a2, int b2, float w) { if (a2 < 0 || b2 < 0 || a2 >= W || b2 >= W) return; float v = d[(size_t)b2 * W + a2] + w; float& c = d[(size_t)b * W + a]; if (v < c) c = v; };
+      for (int b = 0; b < W; b++) for (int a = 0; a < W; a++) { relax(a, b, a - 1, b, o); relax(a, b, a, b - 1, o); relax(a, b, a - 1, b - 1, g); relax(a, b, a + 1, b - 1, g); }
+      for (int b = W - 1; b >= 0; b--) for (int a = W - 1; a >= 0; a--) { relax(a, b, a + 1, b, o); relax(a, b, a, b + 1, o); relax(a, b, a + 1, b + 1, g); relax(a, b, a - 1, b + 1, g); }
+      out.resize((size_t)(T + 1) * (T + 1));
+      for (int b = 0; b <= T; b++) for (int a = 0; a <= T; a++) out[(size_t)b * (T + 1) + a] = d[(size_t)(b + MG) * W + a + MG];
+    }
+    if (tiles.size() > 3000) tiles.clear();
+    it = tiles.emplace(key, std::move(out)).first;
+  }
+  const std::vector<float>& F = it->second; if (F.empty()) return 1e9;   // no charted water within 400 m of this tile
+  int a = (int)(ix - tx * T), b = (int)(iz - tz * T); double fx = gx - ix, fz = gz - iz;
+  auto at = [&](int aa, int bb) { return (double)F[(size_t)bb * (T + 1) + aa]; };
+  double dist = (at(a, b) * (1 - fx) + at(a + 1, b) * fx) * (1 - fz) + (at(a, b + 1) * (1 - fx) + at(a + 1, b + 1) * fx) * fz;
+  if (dist >= 400) return 1e9;
+  dist = std::max(0.0, dist - C * 0.5);   // the waterline lies about half a cell short of the first water node
+  return 0.7 + 0.12 * dist + 0.0009 * dist * dist;   // 2 m at 10 m, 9 m at 50 m, 22 m at 100 m, 61 m at 200 m, 193 m at 400 m
+}
 static Elev elevationBase(double x, double z, const SignedDist& r) {
   if (AEQD) {
     if (r.sd < 0) return {landHeight(-r.sd, r.lake, x, z), r.sd, r.lake, SRC_WORLD_SEA};
@@ -209,10 +250,13 @@ static Elev elevationBase(double x, double z, const SignedDist& r) {
       return {2.6 + 0.4 * vnoise(x / 90, z / 90), -1.0, r.lake, src};   // filled waterfront: low, flat, ends in a seawall
     }
     double hh = known ? h : landHeight(std::max(25.0, -r.sd), r.lake, x, z);
+    if (hh > 3.0) hh = std::min(hh, shoreCap(x, z, lakeName(r.lake)));   // (no limit on r.sd: the charted water can run a kilometre past the coarse coastline)
     return {std::max(0.6, hh), std::min(r.sd, -1.0), r.lake, src};
   }
   if (r.sd >= 0) return {-depthFrom(r.sd, r.lake), r.sd, r.lake, 0};
-  return {landHeight(-r.sd, r.lake, x, z), r.sd, r.lake, 0};
+  double lh = landHeight(-r.sd, r.lake, x, z);
+  if (lh > 3.0 && r.sd > -2500 && Depth::ready()) lh = std::max(0.6, std::min(lh, shoreCap(x, z, lakeName(r.lake))));
+  return {lh, r.sd, r.lake, 0};
 }
 DepthInfo depthAt(double x, double z) {
   SignedDist r = signedDist(x, z);

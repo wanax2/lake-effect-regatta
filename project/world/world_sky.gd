@@ -10,6 +10,7 @@ var moon: DirectionalLight3D
 var bolt_light: DirectionalLight3D
 var rain: GPUParticles3D
 var rain_mat: StandardMaterial3D
+var compat: = RenderingServer.get_current_rendering_method() == "gl_compatibility"
 var fog_quad: MeshInstance3D
 var fog_mat: ShaderMaterial
 var fog_img: Image
@@ -225,6 +226,8 @@ func update(cam: Camera3D, dt: float, wx: Dictionary) -> void :
 	env.fog_sky_affect = clamp(rain_now * 0.6, 0.0, 0.8)
 	env.tonemap_exposure = lerp(1.0, 2.6, night_amount) * (1.0 + 0.15 * flash)
 	env.ambient_light_energy = lerp(1.0, 1.6, night_amount) * (1.0 - 0.25 * gloom)
+	if compat:   # the OpenGL fallback takes far less light from a dark sky than Forward+: a squall went black instead of grey
+		env.tonemap_exposure *= 1.0 + 2.6 * gloom * (1.0 - night_amount);env.ambient_light_energy = lerp(1.0, 1.6, night_amount) * (1.0 + 0.8 * gloom)
 	if env.volumetric_fog_enabled:
 		env.volumetric_fog_density = 0.0004 + sigma * 0.35 + rain_now * 0.002
 		env.volumetric_fog_albedo = Color(fc.r, fc.g, fc.b)

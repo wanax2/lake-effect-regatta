@@ -69,6 +69,14 @@ func _chooser(parent: Control, open_fn: Callable, step_fn: Callable) -> Button:
 	var h: = HBoxContainer.new();h.add_theme_constant_override("separation", 5);parent.add_child(h)
 	var b: = Button.new();b.size_flags_horizontal = Control.SIZE_EXPAND_FILL;b.alignment = HORIZONTAL_ALIGNMENT_LEFT;b.clip_text = true;b.pressed.connect(open_fn);h.add_child(b)
 	b.tooltip_text = "Open the list: search by name or pick a group"
+	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var pad: = func():   # keep the text clear of the "choose" tag: a long venue name ends in an ellipsis before it
+		for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+			var sb: StyleBox = b.get_theme_stylebox(st)
+			if sb != null:
+				var c: StyleBox = sb.duplicate();c.content_margin_right = 88.0;b.add_theme_stylebox_override(st, c)
+	if b.is_inside_tree(): pad.call()
+	else: b.ready.connect(pad)
 	var tag: = T.label("choose ▾", 13, T.ACC);tag.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT);tag.position.x -= 76;tag.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE;b.add_child(tag);tag.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
 	for d in [-1, 1]:

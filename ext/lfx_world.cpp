@@ -155,7 +155,7 @@ TM propModel(int kind) {
 void moundSegment(Geom& g, Vec3 a, Vec3 b, float baseW, float topW, float top, float bot, uint32_t seed) {
   Vec3 d = b - a; d.y = 0; float L = d.length(); if (L < 1e-3f) { d = {1, 0, 0}; L = 0; } else d = d * (1.0f / L);
   Vec3 sd{-d.z, 0, d.x};
-  auto rockCol = [&](float f) { float v = 0.85f + 0.15f * f; return Vec3{0.80f * v, 0.78f * v, 0.73f * v}; };
+  auto rockCol = [&](float f) { float v = 0.85f + 0.15f * f; return Vec3{0.58f * v, 0.57f * v, 0.54f * v}; };   // grey armour stone (it read as white in sunlight)
   float ext = 4.0f; Vec3 A = a - d * ext, B = b + d * ext;
   Vec3 pts[8] = {A - sd * baseW * 0.5f, A - sd * topW * 0.5f, A + sd * topW * 0.5f, A + sd * baseW * 0.5f, B - sd * baseW * 0.5f, B - sd * topW * 0.5f, B + sd * topW * 0.5f, B + sd * baseW * 0.5f};
   float ys[4] = {bot, top, top, bot}; float f = ((seed * 2654435761u) >> 8 & 255) / 255.0f;
