@@ -413,7 +413,7 @@ func _update_camera(dt: float) -> void :
 	if cam_mode == Cam.HELM:
 		var side: float = c.side
 		var roll: float = ( - signf(float(c.phi)) * 1.45) if c.capsized else - float(c.phi)
-		var local: = Vector3(side * maxf(0.2, minf(float(c.beam) / 2.0 + 0.15, float(c.hike_x) + 0.1)), float(c.freeboard) + (0.62 if c.dinghy else 0.95), float(c.eye_x) + 0.1)
+		var local: = Vector3(side * maxf(0.2, minf(float(c.beam) / 2.0 + 0.15, float(c.hike_x) + 0.1)), float(c.freeboard) + (0.62 if c.dinghy else 1.34), float(c.eye_x) + 0.1)   # keelboats: sitting up on the high side, looking over the crew on the rail
 		var pose: = Transform3D(Basis(Vector3.UP, - psi) * Basis(Vector3.BACK, roll), Vector3(pos.x, float(c.heave) - float(c.tc) * 0.15, pos.z))
 		cam.global_transform = Transform3D(Basis(Vector3.UP, - psi + look_yaw) * Basis(Vector3.RIGHT, look_pitch) * Basis(Vector3.BACK, roll * 0.35), pose * local)
 		cam.fov = 62.0;cam_init = false

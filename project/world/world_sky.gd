@@ -227,7 +227,7 @@ func update(cam: Camera3D, dt: float, wx: Dictionary) -> void :
 	env.tonemap_exposure = lerp(1.0, 2.6, night_amount) * (1.0 + 0.15 * flash)
 	env.ambient_light_energy = lerp(1.0, 1.6, night_amount) * (1.0 - 0.25 * gloom)
 	if compat:   # the OpenGL fallback takes far less light from a dark sky than Forward+: a squall went black instead of grey
-		env.tonemap_exposure *= 1.0 + 2.6 * gloom * (1.0 - night_amount);env.ambient_light_energy = lerp(1.0, 1.6, night_amount) * (1.0 + 0.8 * gloom)
+		env.tonemap_exposure *= (1.0 + 2.6 * gloom * (1.0 - night_amount)) * (1.0 + 2.0 * low * (1.0 - night_amount));env.ambient_light_energy = lerp(1.0, 1.6, night_amount) * (1.0 + 0.8 * maxf(gloom, low))   # (dusk and dawn went black the same way)
 	if env.volumetric_fog_enabled:
 		env.volumetric_fog_density = 0.0004 + sigma * 0.35 + rain_now * 0.002
 		env.volumetric_fog_albedo = Color(fc.r, fc.g, fc.b)

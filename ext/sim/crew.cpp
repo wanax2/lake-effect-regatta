@@ -252,7 +252,7 @@ void buildCrew(const Boat& b, const BoatFrame& F, const BoatLook& look, CrewStat
   auto emit = [&](const Pose& P, int i, bool isHelm) {
     Kit K = kitFor(i);
     Vec3 headGuess = P.pelvis + P.up.norm() * (0.67f * k);
-    if (helmView && !isHelm && (headGuess - eye).length() < 0.75f) return Built{};
+    if (helmView && !isHelm && (headGuess - eye).length() < 1.25f) return Built{};   // nobody within arm's reach of the camera
     return figure(g, P, K, k, lod, helmView && isHelm ? 1 : 0);
   };
 
