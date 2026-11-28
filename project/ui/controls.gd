@@ -21,7 +21,7 @@ const ACTIONS: = {
 	"cam_helm": ["Camera: helm", [KEY_2], []], 
 	"cam_top": ["Camera: overhead", [KEY_3], []], 
 	"chart": ["Chart large / small", [KEY_M], [JOY_BUTTON_LEFT_STICK]], 
-	"chart_follow": ["Chart: follow the boat", [KEY_F], []], 
+	"chart_follow": ["Chart: follow the boat", [KEY_H], []], 
 	"laylines": ["Laylines", [KEY_L], []], 
 	"gust_view": ["Gust view", [KEY_G], []], 
 	"warp_down": ["Time warp slower", [KEY_BRACKETLEFT], []], 
@@ -40,6 +40,7 @@ const ACTIONS: = {
 }
 
 static func apply(saved: Dictionary) -> void :
+	_hints = ""
 	for a in ACTIONS:
 		if InputMap.has_action(a): InputMap.erase_action(a)
 		InputMap.add_action(a, 0.3)
@@ -49,10 +50,38 @@ static func apply(saved: Dictionary) -> void :
 		for b in ACTIONS[a][2]:
 			var jb: = InputEventJoypadButton.new();jb.button_index = int(b);InputMap.action_add_event(a, jb)
 
+# The name on the key cap, not the engine's name for it ("]" rather than "BracketRight").
+const KEY_LABELS: = {KEY_BRACKETLEFT: "[", KEY_BRACKETRIGHT: "]", KEY_COMMA: ",", KEY_PERIOD: ".", KEY_SLASH: "/", KEY_BACKSLASH: "\\", KEY_SEMICOLON: ";", KEY_APOSTROPHE: "'", KEY_MINUS: "-", KEY_EQUAL: "=", KEY_QUOTELEFT: "`", KEY_ESCAPE: "Esc", KEY_PAGEUP: "PgUp", KEY_PAGEDOWN: "PgDn"}
+static func key_label(code: int) -> String:
+	return KEY_LABELS[code] if KEY_LABELS.has(code) else OS.get_keycode_string(code)
+
+static func first_key(a: String) -> String:   # the first key bound to an action ("" if none)
+	for ev in InputMap.action_get_events(a):
+		if ev is InputEventKey: return key_label(ev.physical_keycode)
+	return ""
+
+# The line of key hints along the bottom of the race screen, from the bindings as they are now.
+static var _hints: = ""
+static func hint_line() -> String:
+	if _hints == "":
+		var parts: PackedStringArray = []
+		for q in [["steer_port", "steer_stbd", "steer"], ["sheet_in", "sheet_out", "main"], ["tack", "", "tack/gybe"], ["protest", "", "protest"], ["penalty", "", "penalty"], ["camera", "", "camera"], ["chart", "", "chart"], ["autopilot", "", "autopilot"], ["warp_down", "warp_up", "warp"]]:
+			var k1: = first_key(q[0]); var k2: = first_key(q[1]) if q[1] != "" else ""
+			if k1 == "" and k2 == "": continue
+			var sep: = " " if (k1.length() == 1 and k2.length() == 1 and not (k1 + k2).is_valid_identifier()) else "/"
+			parts.append((k1 + (sep + k2 if k2 != "" else "")) + " " + q[2])
+		var pk: = ""
+		for ev in InputMap.action_get_events("pause"):
+			if ev is InputEventKey and ev.physical_keycode == KEY_ESCAPE: pk = "Esc"
+		if pk == "": pk = first_key("pause")
+		if pk != "": parts.append(pk + " pause")
+		_hints = "  -  ".join(parts)
+	return _hints
+
 static func keys_text(a: String) -> String:
 	var out: PackedStringArray = []
 	for ev in InputMap.action_get_events(a):
-		if ev is InputEventKey: out.append(OS.get_keycode_string(ev.physical_keycode))
+		if ev is InputEventKey: out.append(key_label(ev.physical_keycode))
 	return "  /  ".join(out)
 
 static func keys_of(a: String) -> Array:

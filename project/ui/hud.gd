@@ -3,6 +3,7 @@ extends Control
 
 
 const T: = preload("res://ui/theme.gd")
+const Controls: = preload("res://ui/controls.gd")
 const K: = 1.22
 var h: = {}
 var show_help: = true
@@ -52,7 +53,7 @@ func _draw() -> void :
 			_box(Rect2((W - w) / 2, cy, w, 32 * K), Color(0.04, 0.09, 0.13, 0.85), 7);draw_rect(Rect2((W - w) / 2, cy + 4, 4 * K, 32 * K - 8), T.BLUE)
 			_txt(W / 2, cy + 7 * K, s, 15, T.TXT, 1, true)
 		if show_help:
-			_txt(W / 2, H - 24 * K, "A/D steer  -  W/S main  -  Space tack/gybe  -  Y protest  -  V penalty  -  C camera  -  M chart  -  O autopilot  -  [ ] warp  -  Esc pause", 11, Color(1, 1, 1, 0.7), 1)
+			_txt(W / 2, H - 24 * K, Controls.hint_line(), 11, Color(1, 1, 1, 0.7), 1)
 
 func _instruments(W: float) -> void :
 	var twa: float = h.twa; var dep: float = h.depth
@@ -116,7 +117,7 @@ func _trim_panel(H: float) -> void :
 	var cx: = px + 12 * K
 	cx = _chip(cx, y, "Auto-trim", h.auto_trim);cx = _chip(cx, y, "Auto-hike", h.auto_hike);cx = _chip(cx, y, "Autopilot", h.autopilot)
 	y += 30 * K
-	_txt(px + 12 * K, y, "SAIL CONTROLS  -  " + ("manual" if h.manual_controls else "auto") + "   (Z X pick   , . adjust)", 10, T.DIM, 0, true);y += 20 * K
+	_txt(px + 12 * K, y, "SAIL CONTROLS  -  " + ("manual" if h.manual_controls else "auto") + ("   (%s %s pick   %s %s adjust)" % [Controls.first_key("ctl_prev"), Controls.first_key("ctl_next"), Controls.first_key("ctl_ease"), Controls.first_key("ctl_pull")]), 10, T.DIM, 0, true);y += 20 * K
 	var col_w: = (pw - 24 * K) / 2
 	for i in ctl.size():
 		var c: Dictionary = ctl[i]; var x: = px + 12 * K + (i % 2) * col_w; var yy: = y + (i / 2) * 19 * K

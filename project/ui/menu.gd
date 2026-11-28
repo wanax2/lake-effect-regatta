@@ -141,7 +141,7 @@ func _step_boat(d: int) -> void :
 func _left(hb: HBoxContainer) -> void :
 	var v: = VBoxContainer.new();v.custom_minimum_size = Vector2(590, 790);v.add_theme_constant_override("separation", 8);hb.add_child(v)
 	v.add_child(T.label("Lake Effect Regatta", 36, T.TXT, true))
-	v.add_child(T.label("Sail and race the Great Lakes, the Niagara River and the Finger Lakes", 15, T.DIM))
+	v.add_child(T.label("Sail and race the Great Lakes, the Finger Lakes and harbours round the world", 15, T.DIM))
 	var mh: = HBoxContainer.new();mh.add_theme_constant_override("separation", 5);v.add_child(mh)
 	var bg: = ButtonGroup.new()
 	for m in MODES:

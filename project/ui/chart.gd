@@ -4,6 +4,7 @@ extends Control
 
 
 const T: = preload("res://ui/theme.gd")
+const Controls: = preload("res://ui/controls.gd")
 signal enlarge_requested
 
 var game: Object
@@ -165,9 +166,9 @@ func _draw() -> void :
 		draw_rect(Rect2(size.x - 14 - px, size.y - 16, px, 2.5), INK)
 		_txt(Vector2(size.x - 14, size.y - 36), (("%.2f" % nm) if nm < 1 else ("%.0f" % nm)) + " nm", 12, INK, 2, true)
 	if mode == "mini":
-		_txt(Vector2(8, 5), "Chart  -  M or click to enlarge", 11, Color(0.1, 0.17, 0.23, 0.75))
+		_txt(Vector2(8, 5), "Chart  -  %s or click to enlarge" % Controls.first_key("chart"), 11, Color(0.1, 0.17, 0.23, 0.75))
 	elif mode == "big":
-		_txt(Vector2(12, 8), "Chart  -  wheel zoom  -  drag to pan  -  M to close" if follow else "Chart  -  F to follow the boat  -  M to close", 13, INK, 0, true)
+		_txt(Vector2(12, 8), ("Chart  -  wheel zoom  -  drag to pan  -  %s to close" % Controls.first_key("chart")) if follow else ("Chart  -  %s to follow the boat  -  %s to close" % [Controls.first_key("chart_follow"), Controls.first_key("chart")]), 13, INK, 0, true)
 		var l: = Vector2(14, size.y - 96)
 		draw_rect(Rect2(l.x - 6, l.y - 8, 340, 90), Color(1, 1, 1, 0.9))
 		_txt(l, "Depths in metres (chart datum)", 13, INK, 0, true)
