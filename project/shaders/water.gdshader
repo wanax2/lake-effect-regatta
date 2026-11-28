@@ -41,6 +41,8 @@ uniform float ambient = 1.0;                       // 0.05 at night .. 1 by day 
 
 varying vec2 v_rel;
 varying float v_h;
+varying float v_glint;
+varying float v_rough;
 
 void vertex() {
 	vec2 p = VERTEX.xz;
@@ -221,7 +223,7 @@ void fragment() {
 				if (sd < 150000.0 && pd > sd && pd - sd < max(2.0, step_len * 2.5 + pd * 0.04)) {
 					vec2 e = smoothstep(vec2(0.0), vec2(0.08), uv) * (1.0 - smoothstep(vec2(0.92), vec2(1.0), uv));
 					float h2 = e.x * e.y * (1.0 - smoothstep(float(ssr_steps) * 0.75, float(ssr_steps), float(i)));
-					refl_col = mix(refl_col, textureLod(screen_tex, uv, 0.0).rgb, h2);
+					refl_col = mix(refl_col, textureLod(screen_tex, uv, clamp(log2(max(pd * 0.012, 1.0)), 0.0, 2.5) + 2.0 * clamp(unresolved * 2.0, 0.0, 1.0)).rgb, h2);
 					hit = max(hit, h2);
 					break;
 				}
@@ -236,6 +238,26 @@ void fragment() {
 	float gv = 1.0 - gust_view * clamp((g - 1.0) * 2.2, -0.5, 0.78);   // gust view: puffs dark, lulls pale
 	ALBEDO *= gv; EMISSION *= gv;
 	ROUGHNESS = mix(0.035 + 0.11 * ruffle + 0.06 * rain + unresolved * 0.30, 0.75, foam);
-	SPECULAR = 0.5;      // (the engine's sky reflection is only a few per cent; lamps, the sun and the moon still glitter)
+	v_glint = (1.0 - foam) * (1.0 - smoothstep(0.0, 0.6, unresolved) * 0.5);
+	v_rough = clamp(0.085 + 0.07 * ruffle + 0.05 * rain + unresolved * 0.45, 0.04, 0.5);
+	// where the mirror image has nothing to show (the reflected ray leaves the top of the picture: water close under the eye)
+	// the engine's own sky reflection stands in; the sun's glitter is added in light()
+	SPECULAR = 0.5 * (1.0 - hit * mix(0.45, 1.0, smoothstep(0.05, 0.5, fres)));
 	METALLIC = 0.0;
+}
+
+// Sunlight on the water: the body colour is lit as a matt surface, and the sun itself shows only as glitter - a narrow
+// highlight on the facets that happen to mirror it, so it gathers into a path towards the sun instead of a haze
+// over the whole lake.
+void light() {
+	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	DIFFUSE_LIGHT += ndl * ATTENUATION * LIGHT_COLOR / PI;
+	vec3 hv = normalize(LIGHT + VIEW);
+	float ndh = clamp(dot(NORMAL, hv), 0.0, 1.0);
+	float a2 = v_rough * v_rough; a2 *= a2;
+	float dd = ndh * ndh * (a2 - 1.0) + 1.0;
+	float D = a2 / (PI * dd * dd);
+	float F = 0.02 + 0.98 * pow(1.0 - clamp(dot(VIEW, hv), 0.0, 1.0), 5.0);
+	float ndv = max(dot(NORMAL, VIEW), 0.08);
+	SPECULAR_LIGHT += min(D * F / (4.0 * ndv), 12.0) * ndl * ATTENUATION * LIGHT_COLOR * v_glint;
 }

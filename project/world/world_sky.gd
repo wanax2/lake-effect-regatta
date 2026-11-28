@@ -37,6 +37,7 @@ func setup(w: Node3D, opts: Dictionary) -> void :
 	env.background_mode = Environment.BG_SKY;env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY;env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES;env.tonemap_white = 6.0
+	if OS.get_environment("LFX_TM") == "agx": env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.ssao_radius = 1.2;env.ssao_intensity = 1.8;env.ssao_power = 1.4
 	env.glow_intensity = 0.35;env.glow_bloom = 0.05;env.glow_hdr_threshold = 1.4
 	env.fog_enabled = true;env.fog_density = 4.5e-05;env.fog_aerial_perspective = 0.85;env.fog_sky_affect = 0.0;env.fog_sun_scatter = 0.15

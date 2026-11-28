@@ -32,13 +32,14 @@ void vertex() {
 void fragment() {
 	float n1 = texture(detail, v_world.xz * 0.35 + v_world.y * 0.21).r;
 	float n2 = texture(detail, v_world.xy * 1.3 + v_world.z * 0.9).r;
-	vec3 leaf = pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2)) * (0.62 + 0.76 * n1) * (0.85 + 0.3 * n2);
-	leaf = mix(leaf, leaf * vec3(1.25, 1.12, 0.6), smoothstep(0.62, 0.9, n1) * 0.5);      // sunlit new growth
+	vec3 leaf = 0.66 * pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2)) * (0.62 + 0.76 * n1) * (0.85 + 0.3 * n2);
+	leaf = mix(vec3(dot(leaf, vec3(0.3, 0.6, 0.1))), leaf, 0.86);                           // summer leaves are a duller green than paint
+	leaf = mix(leaf, leaf * vec3(1.18, 1.10, 0.7), smoothstep(0.62, 0.9, n1) * 0.4);      // sunlit new growth
 	vec3 bark = bark_col * (0.7 + 0.6 * n2);
 	ALBEDO = mix(bark, leaf, v_leaf);
 	ROUGHNESS = mix(0.95, 0.78, v_leaf);
 	SPECULAR = 0.25;
-	BACKLIGHT = leaf * 0.45 * v_leaf;
+	BACKLIGHT = leaf * 0.35 * v_leaf;
 	if (!FRONT_FACING) NORMAL = -NORMAL;
 	// ragged leafy outline: where a foliage mass turns edge-on to the eye, gaps open between the leaves
 	if (leaf_cut > 0.0 && v_leaf > 0.5) {
