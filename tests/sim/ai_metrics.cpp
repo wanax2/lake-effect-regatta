@@ -39,6 +39,11 @@ int main(int argc, char** argv) {
       std::vector<Snap> hist;
       while (sim.raceClock() < maxT) {
         sim.step(dt, [](Boat& b, double d) { b.ai->update(d); });
+        if (std::getenv("LFX_PRE") && sim.raceClock() > -125 && sim.raceClock() < 95 && std::fmod(sim.t, 5.0) < dt) {   // the player through the start sequence
+          Boat& pb = *sim.player; auto& st = sim.course->start; V2 rtv = rightOf(st.up);
+          printf("  pre rc %5.0f up %6.1f rt %6.1f (line half %.0f) u %.2f twa %5.0f hdg %4.0f started %d mode %-8s | %s\n", sim.raceClock(), (pb.x - st.mid.x) * st.up.x + (pb.z - st.mid.z) * st.up.z,
+                 (pb.x - st.mid.x) * rtv.x + (pb.z - st.mid.z) * rtv.z, std::hypot(st.cb.x - st.pin.x, st.cb.z - st.pin.z) / 2, pb.u, pb.twa() * R2D, pb.hdgDeg(), (int)pb.race.started, pb.ai->mode.c_str(), pb.ai->reason.c_str());
+        }
         if (std::getenv("LFX_TRACE") && sim.raceClock() > 0 && sim.raceClock() < 900 && std::fmod(sim.t, 10.0) < dt) {
           V2 upv = upVec(sim.cfg.twd), rtv = rightOf(upv); const V2 o = sim.course->start.mid; const Mark& wm = sim.course->marks[sim.course->legs[0].mark];
           printf(" rc %4.0f wm(up %.0f rt %.0f):", sim.raceClock(), (wm.x - o.x) * upv.x + (wm.z - o.z) * upv.z, (wm.x - o.x) * rtv.x + (wm.z - o.z) * rtv.z);

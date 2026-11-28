@@ -1,4 +1,5 @@
 #include "race.h"
+#include "terrainwind.h"
 #include "geo.h"
 #include "env.h"
 #include "../third_party/json.hpp"
@@ -164,7 +165,8 @@ static std::unique_ptr<Course> buildBuoyCourse(const Port& port, const BoatSpec&
         for (int k = 0; k < n; k++) {
           double a = (double)k / n * 2 * PI; V2 c = lw + V2{std::cos(a), std::sin(a)} * r;
           V2 wmc = c + up * (LL * 0.5);
-          double cost = len(c - up * (LL * 0.5) - lw) + pen + std::max(0.0, 600 - Geo::signedDist(c.x, c.z).sd) * 0.8 + std::max(0.0, 550 - Geo::signedDist(wmc.x, wmc.z).sd) * 1.2;   // (the windward mark not tucked under the weather shore)   // near the launch, but out of the lee of the shore
+          double cost = len(c - up * (LL * 0.5) - lw) + pen + std::max(0.0, 600 - Geo::signedDist(c.x, c.z).sd) * 0.8 + std::max(0.0, 550 - Geo::signedDist(wmc.x, wmc.z).sd) * 1.2
+                        + (1 - clampd(std::min(Env::shoreFactor(wmc.x, wmc.z, twd), TW::at(wmc.x, wmc.z, twd, 0).spd), 0, 1)) * 1800;   // nor in the wind shadow of a high shore: a mark in half the breeze costs as much as 900 m of sailing out   // (the windward mark not tucked under the weather shore)   // near the launch, but out of the lee of the shore
           if (cost >= bestCost || !valid(c, LL)) continue;
           bestCost = cost; hit = true; ok = true; L = LL;
           S0 = c - up * (LL * 0.5); Wm = S0 + up * LL; Lm = S0 - up * 120.0; cb = S0 + rt * (lineLen / 2); pin = S0 - rt * (lineLen / 2);

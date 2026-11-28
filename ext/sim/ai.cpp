@@ -443,6 +443,15 @@ void AIController::preStartPlan(double rc) {
   double frac = clampd(0.12 + 0.76 * slot + clampd(bias / 20, -0.1, 0.1) * std::min(1.0, skill), 0.1, 0.9);
   V2 A = st.mid + rt * ((frac - 0.5) * lineLen * 0.9);   // our point on the line
   double side = sim->lineSide(*b), toLine = -side;        // toLine > 0: below the line (m, bow)
+  if (n <= 2 && rc < 0) {
+    // alone (a time trial, practice) or with one rival there is no fleet to space out along the line: start wherever
+    // the starboard approach from here lands, if that is between the ends. Holding out for the middle left the boat
+    // off its track with a tack away and back in the last seconds.
+    double hA = twdS - upA; V2 dA{std::sin(hA * D2R), -std::cos(hA * D2R)};
+    double latNow = dot(V2{b->x - st.mid.x, b->z - st.mid.z}, rt), halfIn = std::max(loa, lineLen / 2 - loa * 1.5);
+    double hit = latNow + std::max(0.0, toLine) / std::max(0.3, dot(dA, up)) * dot(dA, rt);
+    A = st.mid + rt * clampd(hit, -0.25 * halfIn, halfIn);   // (a starboard approach only ever drifts towards the pin: keep room on that side)
+  }
   double vT = vUpS * (0.92 + 0.06 * std::min(1.0, skill)) * (n > 3 ? 0.95 : 0.98), tau = accelTau();   // speed made good in a crowd: disturbed air, leeway
   wantKite = false; useTwa = false;
   if (rc < 0 && sim->cfg.mode == "match" && matchPreStart(rc)) return;
@@ -457,7 +466,17 @@ void AIController::preStartPlan(double rc) {
       navTo(T, 3, false); reason = "I flag: round the end of the line, then start";
     } else if (R.ocs || side > 0) {  // on the course side without a valid start: return below the line between the marks
       navTo(inside - up * (loa * 2 + 8), 3, false); reason = R.ocs ? "OCS: dip below the line and restart" : "Not started: return below the line";
-    } else { navTo(inside + up * 30.0, 3, false); if (rc > 3) reason = "Go: you're late for the start"; }
+    } else if (n > 2) { navTo(inside + up * 30.0, 3, false); if (rc > 3) reason = "Go: you're late for the start"; }
+    else {
+      // late and still below the line: take the tack whose close-hauled course crosses it between the ends (beating
+      // up towards a point beyond the line let a fast boat slide past the pin and have to come back)
+      double halfIn = half - loa * 1.5;
+      auto hitLat = [&](int sd) { double h = twdS - sd * upA; V2 d{std::sin(h * D2R), -std::cos(h * D2R)}; return latNow + std::max(0.0, toLine) / std::max(0.3, dot(d, up)) * dot(d, rt); };
+      int sd = b->tack() ? b->tack() : 1;
+      if (std::fabs(hitLat(sd)) > halfIn && std::fabs(hitLat(-sd)) < std::fabs(hitLat(sd))) sd = -sd;
+      useTwa = true; wantTwa = sd * upA; baseHdgDeg = twdS - wantTwa;
+      if (rc > 3) reason = "Go: you're late for the start";
+    }
     wantHdg = avoid(baseHdgDeg) * D2R; if (useTwa) wantTwa = w180(twdS - wantHdg * R2D);
     return;
   }
@@ -537,10 +556,13 @@ void AIController::preStartPlan(double rc) {
     // creep up the track at whatever speed puts us one acceleration run from the line when it is time to go
     double tLeftHold = timeLeft - Tgo + margin, vReq = (sNow - Lgo) / std::max(1.0, tLeftHold);
     double tol = loa * 4 + 0.35 * std::max(0.0, sNow);                // early on any parallel track will do; it tightens as we close the line
+    if (n <= 2) tol = std::min(tol, std::max(loa * 2.5, 0.3 * lineLen));   // alone on a short line: an error off the track is an error along the line (a fleet's line-up needs the slack)
     bool near = std::fabs(offTrack) < tol && onTack && sNow > Lgo * 0.5;
     if (!near && !(mode == "hold" && std::fabs(offTrack) < tol * 1.4 && b->tack() > 0)) {
       mode = "setup";   // get onto the track, level with us or at the launch point, whichever is further back
-      V2 Pt = A - dApp * std::max(Lgo + loa * 1.5, std::min(sNow - loa * 2, Lgo + loa * 40));
+      // (no further back than she can sail up again in the time left: joining 40 lengths back with a minute to go made her late)
+      double backMax = n <= 2 ? std::min(Lgo + loa * 40, Lgo + loa * 1.5 + 0.55 * vT * std::max(0.0, timeLeft - Tgo - 10)) : Lgo + loa * 40;
+      V2 Pt = A - dApp * std::max(Lgo + loa * 1.5, std::min(sNow - loa * 2, backMax));
       navTo(Pt, 4, false);
       if (std::hypot(Pt.x - b->x, Pt.z - b->z) < loa * 4 && tLeftHold > 10) targetSpeed = vT * 0.5;
     } else {
