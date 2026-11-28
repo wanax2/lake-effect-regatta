@@ -330,8 +330,10 @@ void AIController::roundPlan(const Leg& leg, const Mark& m, bool& active) {
     if (rzLeg != R.leg) { rzLeg = R.leg; rzT = 0; rzEscape = false; rzLast = sim->t; }
     double dtz = clampd(sim->t - rzLast, 0, 2); rzLast = sim->t;
     if (d < zone * 2) rzT += dtz; else if (!rzEscape) rzT = std::max(0.0, rzT - dtz * 0.5);
-    double clearR = std::max(60.0, loa * 8) * 2.6 + 20;
-    if (!rzEscape && rzT > 90 + loa * 6) { rzEscape = true; }
+    // (far enough to come back on the layline with way on - about ten lengths - not the 176 m a Laser used to retreat,
+    // which made a spoiled rounding cost five minutes; and give up on the muddle a little sooner)
+    double clearR = std::max(45.0, loa * 10) + zone;
+    if (!rzEscape && rzT > 65 + loa * 5) { rzEscape = true; }
     if (rzEscape) {
       if (d > clearR) { rzEscape = false; rzT = 0; }
       else {
@@ -344,7 +346,10 @@ void AIController::roundPlan(const Leg& leg, const Mark& m, bool& active) {
   if (!active && upwindMark) {
     // windward mark: come in on the tack that bears away round it (starboard for a port rounding), on its layline
     int at = (int)s;
-    double lay = std::max(P.up, polar(b->spec->id, twsS / KN + 2.5).up) + (b->spec->isCat() ? 3.0 : 0.0) + clampd(leeAvg, 1, 8) * 0.8 + 1 + (1 - std::min(1.0, skill)) * 2;
+    // Having fallen below the layline at this mark once (headed and slowed in the lighter, bent wind under the shore or
+    // in the dirty air of the boats ahead), she overstands the next approach: 6 degrees more for each failed fetch.
+    if (layLeg != R.leg) { layLeg = R.leg; layExtra = 0; layFailT = -1e9; }
+    double lay = std::max(P.up, polar(b->spec->id, twsS / KN + 2.5).up) + (b->spec->isCat() ? 3.0 : 0.0) + clampd(leeAvg, 1, 8) * 0.8 + 1 + (1 - std::min(1.0, skill)) * 2 + layExtra;
     double hA = twdS - at * lay; V2 dA{std::sin(hA * D2R), -std::cos(hA * D2R)};   // course made good on the approach tack
     V2 rel{b->x - pass.x, b->z - pass.z};
     double along = dot(rel, dA);                              // < 0: still before the pass point
@@ -359,7 +364,7 @@ void AIController::roundPlan(const Leg& leg, const Mark& m, bool& active) {
     if (b->tack() == at && along < -rp * 1.5 && above <= -loa * 0.3 && above > -(loa * 5 + 20) && -along < loa * 40 + 150) {
       double hNeed = brgTo(pass) + at * clampd(leeAvg, 1, 8);
       twaPinch = at * w180(twdS - hNeed);
-      pinch = twaPinch > P.up - 7 && twaPinch < P.up + 2;
+      pinch = twaPinch > P.up - 7 && twaPinch < P.up + 2;   // (tried 4 degrees: more mark touches and stalls over 48 races, so 7 stays)
     }
     if (onFinal || (d < zone && b->tack() == at && above > -loa * 0.3)) active = true;
     else if (pinch) {
@@ -370,6 +375,8 @@ void AIController::roundPlan(const Leg& leg, const Mark& m, bool& active) {
       mode = "beat"; useTwa = true; planSide = -at; wantTwa = -at * P.up; baseHdgDeg = twdS - wantTwa;
       if (!maneuverClear(baseHdgDeg) || d < rp * 1.3) { planSide = at; wantTwa = at * P.up; baseHdgDeg = twdS - wantTwa; }
       reason = "Below the layline: two tacks to fetch the mark";
+      if (sim->t - layFailT > 45) layExtra = std::min(18.0, layExtra + 6);   // once per failed approach
+      layFailT = sim->t;
     } else if (b->tack() != at && along > -loa * 5 - 15) {
       navTo(pass, 1.0, false);                                 // close to the mark on the other tack: beat to the layline and tack onto it
     } else {
@@ -786,7 +793,9 @@ void AIController::trim(double dt) {
   else if (bearingAway) {  // ease a little ahead of the turn to unload the helm, but keep the sail drawing
     b->autoTrim(dt, heelT + 10, trimErr);
     if (b->u > 0.5 * std::max(0.6, P.vUp)) b->mainSheet = std::min(1.0, b->mainSheet + 4.5 * dt);   // (per second, not per step)
-    else { b->mainSheet = std::max(b->mainSheet, 0.9); if (b->spec->jib.present) b->jibSheet = std::min(b->jibSheet, 0.3); }   // slow: dump the main and back the jib so the bow falls off
+    else if (b->spec->jib.present) { b->mainSheet = std::max(b->mainSheet, 0.9); b->jibSheet = std::min(b->jibSheet, 0.3); }   // slow: dump the main and back the jib so the bow falls off
+    // (a single-sail boat has no jib to push the bow round: with the main dumped she has no drive at all, weathercocks
+    // back head to wind, sheets in, bears off, dumps again... so she keeps the sail drawing and sails herself round)
   }
   else b->autoTrim(dt, heelT + 2.5 * (1 - std::min(1.0, skill)), trimErr);
   if (targetSpeed > 0 && !luff && !inIrons) {  // speed control by easing the sheets (keeps steerage way)

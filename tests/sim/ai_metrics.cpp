@@ -5,6 +5,7 @@
 #include "../src/depth.h"
 #include "../src/env.h"
 #include "../src/race.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -12,6 +13,7 @@
 using namespace lfx;
 
 struct BoatTrack {
+  std::map<std::string, double> zr; double zUmin = 1e9, zOut = 0;
   int lastLeg = -1; double legT0 = 0; bool wasTacking = false; int tacks = 0, gybes = 0; double ironsT = 0, groundT = 0, zoneT0 = -1, roundT = 0; int rounds = 0, longRounds = 0;
   double beatEff = 0, runEff = 0; int beatN = 0, runN = 0; double upAct = 0, upTgt = 0, dnAct = 0, dnTgt = 0; int caps = 0; bool wasCap = false; int prevTack = 0; double prevTwaAbs = 0;
 };
@@ -97,11 +99,23 @@ int main(int argc, char** argv) {
           if (leg.type == "round") {
             const Mark& m = sim.course->marks[leg.mark]; double d = std::hypot(b.x - m.x, b.z - m.z), zone = 3 * b.spec->loa + 6;
             if (d < zone && k.zoneT0 < 0) k.zoneT0 = sim.t;
+            if (std::getenv("LFX_MARK") && b.id == std::atoi(std::getenv("LFX_MARK")) && d < 90 && std::fmod(sim.t, 2.0) < dt) {
+              V2 upv = upVec(sim.cfg.twd), rtv = rightOf(upv);
+              printf("   mk rc %5.0f leg %d  up %6.1f rt %6.1f d %5.1f  u %4.1f twa %5.0f hdg %4.0f want %4.0f tws %4.1f shadow %.2f %-6s %s\n", sim.raceClock(), R.leg, (b.x - m.x) * upv.x + (b.z - m.z) * upv.z, (b.x - m.x) * rtv.x + (b.z - m.z) * rtv.z, d,
+                     b.u, b.twa() * R2D, b.hdgDeg(), std::fmod(b.ai->wantHdg * R2D + 720, 360), b.twsW / KN, sim.shadowAt(b), b.ai->mode.c_str(), b.ai->reason.c_str());
+            }
+            if (k.zoneT0 >= 0) { k.zr[b.ai->mode + ": " + b.ai->reason] += dt; k.zUmin = std::min(k.zUmin, b.u); if (d > zone * 2.5) k.zOut += dt; }
           }
           if (R.leg != k.lastLeg) {
             if (k.lastLeg >= 0 && k.lastLeg < (int)sim.course->legs.size()) {
               const Leg& pl = sim.course->legs[k.lastLeg];
-              if (k.zoneT0 >= 0) { double rt = sim.t - k.zoneT0; k.roundT += rt; k.rounds++; if (rt > 25 + b.spec->loa * 2) k.longRounds++; }
+              if (k.zoneT0 >= 0) { double rt = sim.t - k.zoneT0; k.roundT += rt; k.rounds++; if (rt > 25 + b.spec->loa * 2) k.longRounds++;
+                if (std::getenv("LFX_LONG") && rt > 25 + b.spec->loa * 2) {
+                  printf("  LONG id %d leg %d (%s) %.0f s, slowest %.1f m/s, %.0f s far outside the zone:", b.id, k.lastLeg, pl.type.c_str(), rt, k.zUmin, k.zOut);
+                  std::vector<std::pair<double, std::string>> v; for (auto& q : k.zr) v.push_back({q.second, q.first}); std::sort(v.rbegin(), v.rend());
+                  for (size_t i = 0; i < v.size() && i < 4; i++) printf("  [%.0fs %s]", v[i].first, v[i].second.c_str()); printf("\n");
+                }
+                k.zr.clear(); k.zUmin = 1e9; k.zOut = 0; }
               // leg efficiency: projected distance along the wind / target VMG
               if (pl.type == "round") {
                 V2 from = k.lastLeg == 0 ? sim.course->start.mid : V2{sim.course->marks[sim.course->legs[k.lastLeg - 1].mark].x, sim.course->marks[sim.course->legs[k.lastLeg - 1].mark].z};
