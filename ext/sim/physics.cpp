@@ -433,6 +433,7 @@ void Boat::step(double dt, double hs) {
     V = std::hypot(fromF, fromSe);
   };
   double FX = 0, FY = 0, MZ = 0, MX = 0;  // MX: roll moment (+ heels to starboard)
+  dbgFx[0] = 0;
   bool kiteActive = S.kite.present && kiteDeploy > 0.05;
   {  // reported apparent wind at the mainsail centre of effort
     double fF, fS, V; apparent(S.freeboard + S.main.ce, fF, fS, V); aws = V; awa = std::atan2(fS, fF);
@@ -498,7 +499,7 @@ void Boat::step(double dt, double hs) {
     double lx = dd < 0 ? -flS : flS, ly = dd < 0 ? flF : -flF;
     double FL = q * area * cl, FD = q * area * cd;
     double fx = FL * lx + FD * flF, fsail = FL * ly + FD * flS;  // fsail: perpendicular to the mast in the heeled plane
-    FX += fx; FY += fsail * cphi; MX += fsail * h; MZ += sl.ceX * fsail * cphi - fx * h * sphi;
+    dbgFx[0] += fx; FX += fx; FY += fsail * cphi; MX += fsail * h; MZ += sl.ceX * fsail * cphi - fx * h * sphi;
     driveSum += fx; sideSum += fsail; clSum += cl * area;
     return -sd * ang;
   };
@@ -527,7 +528,7 @@ void Boat::step(double dt, double hs) {
     // already in the sail coefficients (Flay's Laser wind-tunnel data; the lateen/sprit spar allowance)
     if (!S.jib.present && S.isDinghy()) mastA = 0;
     double Fh = q * (hullA * 0.8 + crewA * 1.0), Fm = q * mastA * 1.0;
-    FX += (Fh + Fm) * flF; FY += (Fh + Fm) * flS * cphi;
+    dbgFx[1] = (Fh + Fm) * flF; FX += (Fh + Fm) * flF; FY += (Fh + Fm) * flS * cphi;
     MX += Fh * flS * S.freeboard * 0.7 + Fm * flS * (S.freeboard + S.mastHeight * 0.5);
     // bow windage blows the bow off: the yawing moment of a slender body in a cross wind goes with sin x cos of the wind
     // angle (it is not the drag area times an arm), so it is already strong a few degrees off head to wind
@@ -595,7 +596,7 @@ void Boat::step(double dt, double hs) {
   }
   Rf *= 1 + heelX; Rr *= 1 + heelX;
   resist = Rf + Rr + Raw;
-  FX -= (Rf + Rr + Raw) * sgn(u);
+  dbgFx[2] = -(Rf + Rr + Raw) * sgn(u); FX -= (Rf + Rr + Raw) * sgn(u);
   // foils: keel/centreboard and rudder with local inflow (yaw rate), heel tilt and keel downwash on the rudder
   double ue = std::max(0.08, au), sgnU = u < -0.05 ? -1 : 1;
   double brd = S.hasBoard() ? (0.3 + 0.7 * board) : 1;
@@ -627,7 +628,7 @@ void Boat::step(double dt, double hs) {
     double L = qk * kArea * (fk.cl + cfN * std::cos(akE)) * (S.isCat() ? (0.7 + 0.3 * flyHull) : 1), D = S.keelType == "hull" ? qk * kArea * (fk.cl * fk.cl / (PI * kAr * 0.9) + std::fabs(cfN * std::sin(akE)))   // drag due to lift only: the hulls' friction is in the resistance, their broadside drag in the cross-flow term below
                                 : qk * (S.keel.area * brd * fk.cd + hullLat * (fk.cd - 0.0095));
     double fxk = L * vk / Uk - D * ue / Uk, fyk = -L * ue / Uk - D * vk / Uk;
-    FX += fxk * sgnU; FY += fyk * cphi; MZ += kX * fyk * cphi; MX += fyk * (-kDepth);
+    dbgFx[3] = fxk * sgnU; FX += fxk * sgnU; FY += fyk * cphi; MZ += kX * fyk * cphi; MX += fyk * (-kDepth);
   }
   leeway = std::atan2(v, ue);
   // hull cross-flow drag at large drift angles
@@ -651,7 +652,7 @@ void Boat::step(double dt, double hs) {
     double A = S.rudder.area * immerse;
     double L = qr * A * fr.cl, D = qr * A * fr.cd;
     double fxr = L * vr / Ur - D * ue / Ur, fyr = -L * ue / Ur - D * vr / Ur;
-    FX += fxr * sgnU; FY += fyr * cphi; MZ += S.rudder.x * fyr * cphi; MX += fyr * -(S.tc + S.rudder.span * 0.4);
+    dbgFx[4] = fxr * sgnU; FX += fxr * sgnU; FY += fyr * cphi; MZ += S.rudder.x * fyr * cphi; MX += fyr * -(S.tc + S.rudder.span * 0.4);
   }
   // yaw damping (hull) and heeled-hull asymmetry (weather helm grows with heel and speed)
   MZ -= (0.5 * RHO_W * std::pow(S.lwl, 3) * S.tc * 0.03 * au + S.Iz * 0.25) * r;

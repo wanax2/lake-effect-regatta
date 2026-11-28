@@ -753,7 +753,8 @@ class LfxGame : public RefCounted {
     std::string wx; double eta = Env::frontETA(b.x, b.z, sim->t);
     if (eta < 1e8 && eta > 0 && eta < 1800) wx = fmt("Front in %.0f min: expect a lull, then a big shift to the ", eta / 60) + (Env::S.frontFrom > 315 || Env::S.frontFrom < 45 ? "north" : "north-west");
     else if (eta <= 0 && eta > -600) wx = "Front passing: squalls and a big wind shift";
-    else if (Env::S.seaBreeze && Env::seaBreezeStrength(sim->t) > 0.3) wx = "Lake breeze filling in near shore";
+    else if (Env::S.seaBreeze && Env::seaBreezeStrength(sim->t) > 0.3) { bool sea = Geo::worldRegion() && mc.port >= 0 && mc.port < (int)Geo::ports.size() && Geo::ports[mc.port].lake.find("Lake") == std::string::npos;
+      wx = sea ? "Sea breeze filling in near shore" : "Lake breeze filling in near shore"; }
     if (Env::S.climate) {
       auto add = [&](const std::string& t) { wx += wx.empty() ? t : "  -  " + t; };
       if (Env::timelineOn()) {

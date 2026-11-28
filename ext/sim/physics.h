@@ -113,6 +113,7 @@ struct Boat {
   double drive = 0, side = 0, heelM = 0, headingTurn = 0, envT = 0;
   double seaHs = 0.2, seaLp = 8; bool hasSea = false;
   // diagnostics (for HUD/coach/VPP)
+  double dbgFx[5] = {0, 0, 0, 0, 0};   // drive along the boat by source: sails, windage, hull resistance, keel/board, rudder (N)
   double leeway = 0, rudderStall = 0, planing = 0, resist = 0, rmCrew = 0, rmHull = 0, rmBallast = 0, rmFoil = 0, flyHull = 0, sailCL = 0;
   RaceState race;
   bool tacking = false; double prevTwa = 0; bool hasPrevTwa = false;

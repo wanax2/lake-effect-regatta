@@ -696,7 +696,14 @@ void AIController::helm(double dt) {
     double tail = toWind - sgn(toWind) * PI;  // angle to dead downwind
     bool crossTail = sgn(tail) == sgn(err) && std::fabs(err) > std::fabs(tail);
     if (crossHead) {
-      bool canTack = now >= noTackUntil && b->u > 0.45 * vT;
+      // A light boat loses two thirds of her way in a tack: started at 45 % of target speed she comes out stopped,
+      // bears away, crawls back to 45 % and stops again. So light boats want about 65 % (keelboats carry their way:
+      // 50 %) - unless she has been waiting 15 s, when the old threshold applies so a boat in bad air still gets about.
+      double heavyB = clampd(std::log10(std::max(100.0, S.mass) / 150) / 1.5, 0, 1);
+      double needU = (0.45 + 0.20 * (1 - heavyB)) * vT;
+      if (b->u > 0.45 * vT && b->u <= needU) { if (slowTackT0 < 0) slowTackT0 = now; if (now - slowTackT0 > 15) needU = 0.45 * vT; }
+      else slowTackT0 = -1;
+      bool canTack = now >= noTackUntil && b->u > needU;
       if (canTack && !maneuverClear(wantHdg * R2D)) {   // rule 13: don't tack into someone; wait (briefly) for a gap
         if (blockedSince < 0) blockedSince = now;
         if (now - blockedSince < 7) { canTack = false; err = wrapPi((twdS - sgn(toWind) * P.up) * D2R - b->psi); }
@@ -711,13 +718,22 @@ void AIController::helm(double dt) {
     } else if (crossTail) { blockedSince = -1; turnDir = (int)sgn(err); maneuverKind = 2; maneuverT0 = now; fromSide = (int)sgn(toWind); }
     else if (std::fabs(err) > 0.7) { turnDir = (int)sgn(err); maneuverKind = 3; maneuverT0 = now; fromSide = (int)sgn(toWind); }
   }
+  // Badly slow on the wind (after dodging someone, a bad tack, a hole in the breeze): she will not accelerate from a
+  // standstill pointing close-hauled - the foils are stalled and she just slides sideways. Foot off to a close reach
+  // until she has half her speed back, then come up again. (Not before the start, where boats hold back on purpose.)
+  if (!turnDir && now >= recoverUntil && !penaltyTurn && targetSpeed <= 0 && b->race.started && std::fabs(toWind) < 80 * D2R) {
+    if (b->u < 0.36 * vT && std::fabs(wrapPi(wantHdg - b->psi)) < 45 * D2R && std::fabs(wrapPi(wantHdg - (twdS - sgn(toWind) * P.up) * D2R)) < 25 * D2R) footing = true;
+    else if (b->u > 0.55 * vT || std::fabs(wrapPi(wantHdg - (twdS - sgn(toWind) * P.up) * D2R)) > 40 * D2R) footing = false;
+    if (footing) err = wrapPi((twdS - sgn(toWind) * (P.up + 17)) * D2R - b->psi);
+  } else footing = false;
   // rudder: PD on heading error, gains scaled by speed; yaw-rate limited turns for manoeuvres
   double sp = std::max(0.5, std::fabs(b->u));
   double heavy = clampd(std::log10(std::max(100.0, S.mass) / 150) / 1.5, 0, 1);   // 0 dinghy .. 1 big boat
   double rMax = (turnDir ? (maneuverKind == 1 ? 22 : 16) : 12) * (1 - 0.45 * heavy) * D2R * (0.75 + 0.25 * std::min(1.0, skill));
   double rWant = clampd(err * (0.9 + 0.6 * (1 - heavy)), -rMax, rMax);
   double kr = clampd(2.2 / sp, 0.25, 2.0) * (1 + heavy * 0.8);
-  double lim = (turnDir ? 0.85 : 0.55) * maxR;
+  static const double TL = std::getenv("LFX_TLIM") ? atof(std::getenv("LFX_TLIM")) : 0.85;
+  double lim = (turnDir ? TL : 0.55) * maxR;
   // integral term trims out steady weather/lee helm on a straight course
   if (!turnDir && std::fabs(err) < 0.25 && b->u > 0.5) helmI = clampd(helmI + err * dt * 0.25, -0.25, 0.25); else helmI *= 1 - std::min(1.0, dt * 0.5);
   double want = clampd(err * clampd(1.6 / sp, 0.2, 1.4) + (rWant - b->r) * kr + helmI, -lim, lim);
@@ -736,7 +752,9 @@ void AIController::trim(double dt) {
   if (b->capsized) { b->righting(); return; }
   double heelT = b->heelTarget(), ta = std::fabs(b->twa()) * R2D;
   double err = wrapPi(wantHdg - b->psi), toWind = wrapPi(b->twdW * D2R - b->psi);
-  bool bearingAway = std::fabs(err) > 0.3 && sgn(err) != sgn(toWind) && ta < 140 && !penaltyTurn;
+  // (not the second half of a tack: there the sheet stays at its close-hauled trim so the sail fills as soon as the
+  // bow is 25 degrees off on the new side - dumping it left the sail flogging until 40 and cost a dinghy most of her way)
+  bool bearingAway = std::fabs(err) > 0.3 && sgn(err) != sgn(toWind) && ta < 140 && !penaltyTurn && !(turnDir && maneuverKind == 1);
   bool inIrons = std::fabs(b->u) < 0.4 && ta < 40;
   if (luff && !inIrons) {
     b->autoTrim(dt, heelT, trimErr);
@@ -745,7 +763,7 @@ void AIController::trim(double dt) {
   else if (inIrons) { b->mainSheet = std::min(1.0, b->mainSheet + dt * 1.5); b->jibSheet = std::max(0.0, b->jibSheet - dt * 0.5); }
   else if (bearingAway) {  // ease a little ahead of the turn to unload the helm, but keep the sail drawing
     b->autoTrim(dt, heelT + 10, trimErr);
-    if (b->u > 0.5 * std::max(0.6, P.vUp)) b->mainSheet = std::min(1.0, b->mainSheet + 0.15);
+    if (b->u > 0.5 * std::max(0.6, P.vUp)) b->mainSheet = std::min(1.0, b->mainSheet + 4.5 * dt);   // (per second, not per step)
     else { b->mainSheet = std::max(b->mainSheet, 0.9); if (b->spec->jib.present) b->jibSheet = std::min(b->jibSheet, 0.3); }   // slow: dump the main and back the jib so the bow falls off
   }
   else b->autoTrim(dt, heelT + 2.5 * (1 - std::min(1.0, skill)), trimErr);

@@ -90,6 +90,8 @@ class AIController {
   double react, thinkT = 0, twdS = 0, twsS = 0, meanTwd = 0, trimErr = 0, angleNoise = 0, noiseT = 0;
   double lastManeuver = -100, noTackUntil = 0, maneuverT0 = 0, recoverUntil = 0, leeAvg = 3, kiteChangeT = -100;
   int turnDir = 0, fromSide = 0, maneuverKind = 0;  // 1 tack, 2 gybe, 3 big turn
+  bool footing = false;     // footing off to rebuild speed after being stopped on the wind
+  double slowTackT0 = -1;   // since when a tack has been wanted but the boat is short of the speed to carry it
   int lastLeg = -2, prestartPhase = 0, exitMark = -1, roundLeg = -1; bool holdSide = false; double phaseT = 0; bool goNow = false;
   double baseHdgDeg = 0, helmI = 0, easeI = 0, turnTarget = 0, ironsT0 = 0; V2 roundPass; double roundProg = 0, roundTh = 0, rsSweep = 0, rsTh = 0; int rsLeg = -1; bool rsHas = false; double rzT = 0, rzLast = -1; int rzLeg = -1; bool rzEscape = false;
   struct Polar2 { double up, dn, vUp, vDn; } P{40, 150, 2, 2};

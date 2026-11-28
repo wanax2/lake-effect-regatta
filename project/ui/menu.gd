@@ -394,7 +394,7 @@ func _note_text(id: String) -> String:
 				if live.get("ready", false): return "Weather data by Open-Meteo.com (CC BY 4.0), downloaded %s%s. Only the venue's position is sent. The race follows the forecast hour by hour; hills, shores, puffs and shifts are added on the water. Click an hour to start then." % [live.fetched, " - offline copy" if live.cached else ""]
 				return "Weather data by Open-Meteo.com. Only the venue's position is sent."
 			if cfg.climate: return "Winds, gusts, fronts, thunderstorms, fog, water temperature and swell are drawn from the venue's real monthly climate. Cold spring water makes light, steady wind and strong lake breezes; warm autumn water under cold air makes it gusty, with November gales."
-			return "The lake breeze fills in on warm afternoons and swings the wind onshore near the coast. A front brings a lull, then a sharp shift and a squall, then a steady north-westerly."
+			return "The lake or sea breeze fills in on warm afternoons and swings the wind onshore near the coast. A front brings a lull, then a sharp shift and a squall, then a steady north-westerly."
 		"racehelp":
 			match cfg.mode:
 				"free": return "Free sail has no race: explore the lake, the charts and the depths."
