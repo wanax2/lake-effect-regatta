@@ -166,6 +166,23 @@ class LfxGame : public RefCounted {
   // player controls (set_input) and helpers
   double inSteer = 0, inSheet = 0, inJib = 0, inHike = 0, inCtl = 0; bool chartOpen = false;
   double acc = 0, timeScale = 1, manualTrimT = -1e9, helmHold = 0, shoalT = -99, coachT = 0;
+  // Race review: every boat's position and heading, sampled every `dt` seconds of race time from a minute before
+  // the gun. Long races halve the sample rate instead of growing without bound.
+  struct Review { double rc0 = 0, dt = 2, next = -1e18; int n = 0; std::vector<std::vector<float>> xzp; std::vector<double> twd; void clear() { rc0 = 0; dt = 2; next = -1e18; n = 0; xzp.clear(); twd.clear(); } } rev;
+  void recordReview() {
+    if (!sim || !sim->course) return; double rc = sim->raceClock(); if (rc < -60) return;
+    if (rev.n == 0) { rev.rc0 = rc; rev.next = rc; rev.xzp.assign(sim->boats.size(), {}); }
+    if (rev.xzp.size() != sim->boats.size()) return;
+    while (rc >= rev.next) {
+      for (size_t i = 0; i < sim->boats.size(); i++) { const Boat& o = *sim->boats[i]; auto& v = rev.xzp[i]; v.push_back((float)o.x); v.push_back((float)o.z); v.push_back((float)o.psi); }
+      rev.twd.push_back(sim->player->twdW); rev.n++; rev.next += rev.dt;
+      if (rev.n >= 6000) {   // keep every other sample
+        for (auto& v : rev.xzp) { std::vector<float> w; w.reserve(v.size() / 2 + 3); for (size_t k = 0; k + 2 < v.size(); k += 6) { w.push_back(v[k]); w.push_back(v[k + 1]); w.push_back(v[k + 2]); } v.swap(w); }
+        std::vector<double> tw; for (size_t k = 0; k < rev.twd.size(); k += 2) tw.push_back(rev.twd[k]); rev.twd.swap(tw);
+        rev.n = (int)rev.twd.size(); rev.dt *= 2; rev.next = rev.rc0 + rev.n * rev.dt;
+      }
+    }
+  }
   bool autopilot = false, hasHold = false; int assistSide = 1, sailSel = 0; std::string coachText;
   struct Maneuver { bool on = false; double target = 0; int dir = 1; } man;
   // forecasts
@@ -179,6 +196,7 @@ class LfxGame : public RefCounted {
     ClassDB::bind_method(D_METHOD("boot", "data_dir"), &LfxGame::boot);
     ClassDB::bind_method(D_METHOD("menu_info"), &LfxGame::menu_info);
     ClassDB::bind_method(D_METHOD("get_cfg"), &LfxGame::get_cfg);
+    ClassDB::bind_method(D_METHOD("review"), &LfxGame::review);
     ClassDB::bind_method(D_METHOD("set_cfg", "values"), &LfxGame::set_cfg);
     ClassDB::bind_method(D_METHOD("get_extra"), &LfxGame::get_extra);
     ClassDB::bind_method(D_METHOD("set_extra", "json_text"), &LfxGame::set_extra);
@@ -303,7 +321,7 @@ class LfxGame : public RefCounted {
     lastCfg = c; haveLast = true;
     Boat& p = *sim->player; if (!p.ai) p.ai = new AIController(&p, sim.get(), 1.0);
     assistSide = p.tack(); coachText.clear(); seasonScored = false;
-    timeScale = 1; autopilot = mc.aiWatch; hasHold = false; man.on = false; manualTrimT = -1e9; acc = 0; shoalT = -99; aLastT = aLt = -1;
+    timeScale = 1; autopilot = mc.aiWatch; hasHold = false; man.on = false; manualTrimT = -1e9; acc = 0; shoalT = -99; aLastT = aLt = -1; rev.clear();
     inSteer = inSheet = inJib = inHike = inCtl = 0;
     return true;
   }
@@ -627,6 +645,7 @@ class LfxGame : public RefCounted {
       for (int k = 0; k < n; k++) { sim->step(h, in); for (auto& b : sim->boats) if (!b->isPlayer && b->capsized && b->capsizeT > 4) b->righting(); }
       acc = 0;
     }
+    recordReview();
     for (auto& e : sim->events) { Dictionary d; d["type"] = S8(e.type); d["flag"] = e.flag; ev.push_back(d); }
     sim->events.clear();
     if (sim->messages.size() > 200) sim->messages.erase(sim->messages.begin(), sim->messages.end() - 60);
@@ -873,6 +892,23 @@ class LfxGame : public RefCounted {
     return d;
   }
   // What the chart and the 3D view draw of the race, in sim coordinates (the chart's frame).
+  // The recorded race for the review screen: {rc0, dt, n, twd: [deg], boats: [{sail, name, me, team, loa, finished, x, z, psi}]} (sim coordinates, as the chart uses)
+  Dictionary review() {
+    Dictionary d; d["n"] = 0; if (!sim || rev.n < 2 || rev.xzp.size() != sim->boats.size()) return d;
+    d["rc0"] = rev.rc0; d["dt"] = rev.dt; d["n"] = rev.n;
+    PackedFloat32Array tw; for (double v : rev.twd) tw.push_back((float)v); d["twd"] = tw;
+    Array boats;
+    for (size_t i = 0; i < sim->boats.size(); i++) {
+      const Boat& o = *sim->boats[i]; const auto& v = rev.xzp[i]; Dictionary q;
+      q["sail"] = S8(o.sailNo); q["name"] = o.isPlayer ? String("You") : S8(o.name); q["me"] = o.isPlayer; q["loa"] = o.spec->loa;
+      q["team"] = sim->cfg.mode == "team" ? sim->X(o).team : -1; q["finished"] = o.race.finished;
+      PackedFloat32Array x, z, p; int n = (int)(v.size() / 3); x.resize(n); z.resize(n); p.resize(n);
+      for (int k = 0; k < n; k++) { x[k] = v[k * 3]; z[k] = v[k * 3 + 1]; p[k] = v[k * 3 + 2]; }
+      q["x"] = x; q["z"] = z; q["psi"] = p; boats.push_back(q);
+    }
+    d["boats"] = boats;
+    return d;
+  }
   Dictionary chart_race(double span) {
     Dictionary d; if (!sim) return d;
     Boat& b = *sim->player; Course* c = sim->course.get();

@@ -6,6 +6,7 @@ extends Control
 const T: = preload("res://ui/theme.gd")
 const Controls: = preload("res://ui/controls.gd")
 signal enlarge_requested
+signal review_closed
 
 var game: Object
 var mode: = "mini"
@@ -28,12 +29,112 @@ var dragging: = false
 var budget: = -1.0
 var marker: = Vector2.INF
 var route: = PackedVector2Array()
+# Race review: the recorded tracks (LfxGame.review()), the race time shown and the playback controls
+var review: = {}
+var review_t: = 0.0
+var playing: = false
+var rate: = 30.0
+var bar: PanelContainer
+var play_btn: Button
+var rate_btn: Button
+var scrub: HSlider
+var clock_lbl: Label
+const RATES: = [8.0, 30.0, 120.0]
 const INK: = Color("1b2b3a")
 const FILL: = [Color8(126, 182, 222), Color8(154, 201, 234), Color8(186, 220, 242), Color8(214, 235, 248), Color8(236, 245, 251), Color8(250, 252, 253)]
 
 func _ready() -> void :
 	clip_contents = true;mouse_filter = Control.MOUSE_FILTER_STOP if mode != "preview" else Control.MOUSE_FILTER_IGNORE
 	focus_mode = Control.FOCUS_NONE
+
+func _rv_end() -> float:
+	return float(review.rc0) + (int(review.n) - 1) * float(review.dt)
+
+func begin_review(r: Dictionary) -> bool:
+	if int(r.get("n", 0)) < 2: return false
+	review = r;follow = false;playing = false;review_t = _rv_end()
+	var lo: = Vector2(1e18, 1e18); var hi: = Vector2(-1e18, -1e18)
+	for b in r.boats:
+		var xs: PackedFloat32Array = b.x; var zs: PackedFloat32Array = b.z
+		for k in range(0, xs.size(), 4): lo = lo.min(Vector2(xs[k], zs[k]));hi = hi.max(Vector2(xs[k], zs[k]))
+	cx = (lo.x + hi.x) / 2;cz = (lo.y + hi.y) / 2
+	span = clampf(maxf((hi.x - lo.x) * minf(size.x, size.y) / maxf(size.x, 8.0), hi.y - lo.y) * 1.35 + 200.0, 600, 300000)
+	if bar == null: _build_bar()
+	scrub.min_value = float(r.rc0);scrub.max_value = _rv_end();scrub.step = 0.0;review_t = _rv_end();scrub.set_value_no_signal(review_t)
+	bar.visible = true;_place_bar();_bar_text();play_btn.grab_focus.call_deferred();set_process(true);queue_redraw()
+	return true
+
+func end_review() -> void :
+	review = {};playing = false
+	if bar: bar.visible = false
+	set_process(false)
+
+func _build_bar() -> void :
+	bar = PanelContainer.new();bar.add_theme_stylebox_override("panel", T.box(Color(0.04, 0.09, 0.13, 0.92), 8, T.LINE, 1, 8));add_child(bar)
+	var h: = HBoxContainer.new();h.add_theme_constant_override("separation", 10);bar.add_child(h)
+	play_btn = Button.new();play_btn.custom_minimum_size = Vector2(84, 36);play_btn.pressed.connect(_toggle_play);h.add_child(play_btn)
+	clock_lbl = T.label("", 15, T.TXT, true);clock_lbl.custom_minimum_size = Vector2(128, 0);clock_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER;h.add_child(clock_lbl)
+	scrub = HSlider.new();scrub.size_flags_horizontal = Control.SIZE_EXPAND_FILL;scrub.size_flags_vertical = Control.SIZE_SHRINK_CENTER;scrub.custom_minimum_size = Vector2(120, 24)
+	scrub.value_changed.connect( func(v: float): review_t = v;_bar_text();queue_redraw());h.add_child(scrub)
+	rate_btn = Button.new();rate_btn.custom_minimum_size = Vector2(70, 36);rate_btn.tooltip_text = "Playback speed";h.add_child(rate_btn)
+	rate_btn.pressed.connect( func(): rate = RATES[(RATES.find(rate) + 1) % RATES.size()];_bar_text())
+	var cb: = Button.new();cb.text = "Results";cb.custom_minimum_size = Vector2(96, 36);cb.pressed.connect( func(): review_closed.emit());h.add_child(cb)
+
+func _toggle_play() -> void :
+	if not playing and review_t >= _rv_end() - 0.5: review_t = float(review.rc0)
+	playing = not playing;_bar_text()
+
+func _clock(t: float) -> String:
+	var a: = int(absf(t));return ("-" if t < 0.0 else "") + ("%d:%02d:%02d" % [a / 3600, (a / 60) % 60, a % 60] if a >= 3600 else "%d:%02d" % [a / 60, a % 60])
+
+func _bar_text() -> void :
+	play_btn.text = "Pause" if playing else "Play";rate_btn.text = "%dx" % int(rate)
+	clock_lbl.text = "%s / %s" % [_clock(review_t), _clock(_rv_end())]
+
+func _place_bar() -> void :
+	if bar == null: return
+	var x0: = 366.0; var x1: = size.x - 150.0
+	if x1 - x0 < 480.0: x0 = 14.0;x1 = size.x - 14.0;bar.position = Vector2(x0, size.y - 160.0)
+	else: bar.position = Vector2(x0, size.y - 66.0)
+	bar.size = Vector2(x1 - x0, 52.0)
+
+func _notification(what: int) -> void :
+	if what == NOTIFICATION_RESIZED: _place_bar()
+
+func _process(dt: float) -> void :
+	if review.is_empty() or not playing: return
+	review_t += dt * rate
+	if review_t >= _rv_end(): review_t = _rv_end();playing = false
+	scrub.set_value_no_signal(review_t);_bar_text();queue_redraw()
+
+# One boat's recorded position and heading at the review time
+func _rv_at(b: Dictionary, t: float) -> Array:
+	var xs: PackedFloat32Array = b.x; var zs: PackedFloat32Array = b.z; var ps: PackedFloat32Array = b.psi
+	var f: = clampf((t - float(review.rc0)) / float(review.dt), 0.0, float(xs.size() - 1)); var i: = mini(int(f), xs.size() - 2); var u: = f - i
+	return [lerpf(xs[i], xs[i + 1], u), lerpf(zs[i], zs[i + 1], u), lerp_angle(ps[i], ps[i + 1], u), f]
+
+func _draw_review(sc: float) -> void :
+	var boats: Array = review.boats; var k: = 0; var placed: Array[Vector2] = []
+	for pass_me in 2:
+		k = 0
+		for b in boats:
+			k += 1
+			var me: bool = b.me
+			if me != (pass_me == 1): continue
+			var team: int = b.team
+			var col: Color = T.BAD if me else ((Color("2f6fde") if team == 0 else Color("b0306a")) if team >= 0 else Color.from_hsv(fmod(0.55 + k * 0.618, 1.0), 0.55, 0.5))
+			var at: = _rv_at(b, review_t); var xs: PackedFloat32Array = b.x; var zs: PackedFloat32Array = b.z
+			var last: = int(at[3]); var stride: = maxi(1, last / 500); var pts: = PackedVector2Array()
+			for i in range(0, last + 1, stride): pts.push_back(_p(xs[i], zs[i]))
+			var c: = _p(at[0], at[1]);pts.push_back(c)
+			if pts.size() > 1: draw_polyline(pts, Color(col, 0.9 if me else 0.55), 2.6 if me else 1.4, true)
+			var s: float = maxf(7.0 if me else 5.5, float(b.loa) * sc); var psi: float = at[2]
+			var f: = Vector2(sin(psi), - cos(psi)); var rgt: = Vector2( - f.y, f.x)
+			draw_colored_polygon(PackedVector2Array([c + f * s * 0.6, c - f * s * 0.45 + rgt * s * 0.3, c - f * s * 0.45 - rgt * s * 0.3]), col)
+			var clear: = true
+			for q in placed:
+				if absf(q.x - c.x) < 62.0 and absf(q.y - c.y) < 13.0: clear = false;break
+			if me or clear: placed.push_back(c);_txt(c + Vector2(7, -16), "You" if me else String(b.sail), 12, col, 0, true)
 
 func reset_view(distance_race: bool) -> void :
 	follow = true;span = 60000.0 if distance_race else 9000.0
@@ -143,21 +244,25 @@ func _draw() -> void :
 		for i in range(1, rt.size()): draw_dashed_line(_p(rt[i - 1].x, rt[i - 1].y), _p(rt[i].x, rt[i].y), Color(0.12, 0.24, 0.35, 0.5), 1.8, 7.0)
 		var ln: PackedVector2Array = race.lines
 		draw_line(_p(ln[0].x, ln[0].y), _p(ln[1].x, ln[1].y), Color("d97a1f"), 2.5, true);draw_line(_p(ln[2].x, ln[2].y), _p(ln[3].x, ln[3].y), Color("2f6fde"), 2.5, true)
-		if show_lay and race.has("laylines"):
+		if show_lay and race.has("laylines") and review.is_empty():
 			var lay: PackedVector2Array = race.laylines
 			for i in range(1, lay.size()): draw_dashed_line(_p(lay[0].x, lay[0].y), _p(lay[i].x, lay[i].y), Color(0.12, 0.12, 0.12, 0.45), 1.2, 5.0)
 		for m in race.marks:
 			var p: = _p(m.x, m.z)
-			if m.next: draw_circle(p, 8, Color("111111"))
-			draw_circle(p, 6.0 if m.next else 4.3, m.color)
+			if m.next and review.is_empty(): draw_circle(p, 8, Color("111111"))
+			draw_circle(p, 6.0 if m.next and review.is_empty() else 4.3, m.color)
+	if not review.is_empty(): _draw_review(sc)
 	if race.has("boats"):
-		for o in race.boats:
+		for o in (race.boats if review.is_empty() else []):
 			var s: float = maxf(5.0, float(o.loa) * sc); var psi: float = o.psi; var c: = _p(o.x, o.z)
 			var f: = Vector2(sin(psi), - cos(psi)); var rgt: = Vector2( - f.y, f.x)
 			draw_colored_polygon(PackedVector2Array([c + f * s * 0.6, c - f * s * 0.45 + rgt * s * 0.3, c - f * s * 0.45 - rgt * s * 0.3]), T.BAD if o.me else (T.WARN if o.penalty else Color("223344")))
-		if race.has("ghost"): draw_circle(_p(race.ghost.x, race.ghost.z), 4, Color(1, 1, 1, 0.85))
+		if race.has("ghost") and review.is_empty(): draw_circle(_p(race.ghost.x, race.ghost.z), 4, Color(1, 1, 1, 0.85))
 
-		var a: = Vector2(size.x - 28, 28); var wa: = deg_to_rad(float(race.twd)); var sv: = Vector2(sin(wa), - cos(wa))
+		var a: = Vector2(size.x - 28, 28); var wa: = deg_to_rad(float(race.twd))
+		if not review.is_empty():
+			var tw: PackedFloat32Array = review.twd;wa = deg_to_rad(tw[clampi(int((review_t - float(review.rc0)) / float(review.dt)), 0, tw.size() - 1)])
+		var sv: = Vector2(sin(wa), - cos(wa))
 		draw_line(a + sv * 15, a - sv * 15, INK, 2.5, true)
 		var hd: = a - sv * 17; var bs: = a - sv * 5; var pp: = Vector2( - sv.y, sv.x)
 		draw_colored_polygon(PackedVector2Array([hd, bs + pp * 6, bs - pp * 6]), INK);_txt(a + Vector2(0, 20), "wind", 11, INK, 1, true)
@@ -168,7 +273,8 @@ func _draw() -> void :
 	if mode == "mini":
 		_txt(Vector2(8, 5), "Chart  -  %s or click to enlarge" % Controls.first_key("chart"), 11, Color(0.1, 0.17, 0.23, 0.75))
 	elif mode == "big":
-		_txt(Vector2(12, 8), ("Chart  -  wheel zoom  -  drag to pan  -  %s to close" % Controls.first_key("chart")) if follow else ("Chart  -  %s to follow the boat  -  %s to close" % [Controls.first_key("chart_follow"), Controls.first_key("chart")]), 13, INK, 0, true)
+		if not review.is_empty(): _txt(Vector2(12, 8), "Race review  -  wheel zoom  -  drag to pan  -  Esc for the results", 13, INK, 0, true)
+		else: _txt(Vector2(12, 8), ("Chart  -  wheel zoom  -  drag to pan  -  %s to close" % Controls.first_key("chart")) if follow else ("Chart  -  %s to follow the boat  -  %s to close" % [Controls.first_key("chart_follow"), Controls.first_key("chart")]), 13, INK, 0, true)
 		var l: = Vector2(14, size.y - 96)
 		draw_rect(Rect2(l.x - 6, l.y - 8, 340, 90), Color(1, 1, 1, 0.9))
 		_txt(l, "Depths in metres (chart datum)", 13, INK, 0, true)

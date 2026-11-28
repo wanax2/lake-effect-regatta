@@ -61,6 +61,8 @@ var cam_s: = Vector3.ZERO
 var show_lay: = true
 var gust_view: = false
 var big_map: = false
+var reviewing: = false
+var review_vis: = true
 var view_drag: = false
 var finish_wall: = -1.0
 var results_shown: = false
@@ -75,7 +77,7 @@ var aq_hold: = 0.0
 
 
 
-var opt: = {"shot": "", "screen": "", "tab": "", "frames": 40, "warm": 0.0, "set": "", "cam": "", "gfx": -1, "hud": "", "wx": "", "kite": "", "backdrop": "", "view": "", "orbit": "", "perf": "", "run": 0.0, "gust": "", "tcam": "", "pick": "", "find": ""}
+var opt: = {"shot": "", "screen": "", "tab": "", "frames": 40, "warm": 0.0, "set": "", "cam": "", "gfx": -1, "hud": "", "wx": "", "kite": "", "backdrop": "", "view": "", "orbit": "", "perf": "", "run": 0.0, "gust": "", "tcam": "", "pick": "", "find": "", "rvt": -1e9}
 var frame: = 0
 
 func _ready() -> void :
@@ -96,7 +98,7 @@ func _ready() -> void :
 	var gr: = Gradient.new();gr.offsets = PackedFloat32Array([0.0, 0.52, 0.56, 1.0]);gr.colors = PackedColorArray([Color("6fa5d6"), Color("cfe0ea"), Color("3f6f8f"), Color("12344c")])
 	var gt: = GradientTexture2D.new();gt.gradient = gr;gt.fill_from = Vector2(0, 0);gt.fill_to = Vector2(0, 1);gt.width = 8;gt.height = 256;backdrop.texture = gt;root.add_child(backdrop)
 	hud = Hud.new();hud.visible = false;root.add_child(hud)
-	chart = Chart.new();chart.visible = false;chart.enlarge_requested.connect( func(): _set_big_map(true));root.add_child(chart)
+	chart = Chart.new();chart.visible = false;chart.enlarge_requested.connect( func(): _set_big_map(true));chart.review_closed.connect( func(): _review(false));root.add_child(chart)
 	overlays = Overlays.new();root.add_child(overlays);overlays.action.connect(_overlay_action);overlays.bindings_changed.connect(_save_settings)
 	perf = PerfOverlay.new();root.add_child(perf)
 	sound = Sound.new();add_child(sound)
@@ -147,7 +149,7 @@ func _boot() -> void :
 	if opt.pick == "venue": menu._open_venues()
 	elif opt.pick == "boat": menu._open_boats()
 	if opt.find != "": menu.picker.search.text = opt.find;menu.picker._fill()
-	if opt.screen in ["play", "chart", "pause", "results", "help_race"]: _start_pressed()
+	if opt.screen in ["play", "chart", "pause", "results", "review", "help_race"]: _start_pressed()
 	elif opt.screen == "help": _help(true)
 
 
@@ -195,6 +197,7 @@ func _auto_quality(dt: float) -> void :
 
 
 func _to_menu() -> void :
+	if reviewing: reviewing = false;chart.end_review()
 	_view_clear();sim = null;game.end_race()
 	b_wait = 0.05
 	st = St.MENU;help_open = false;overlays.close();hud.visible = false;chart.visible = false;backdrop.visible = true;menu.visible = true;menu.refresh()
@@ -203,6 +206,7 @@ func _to_menu() -> void :
 
 func _start_pressed() -> void :
 	if st != St.MENU and st != St.RESULTS and st != St.PAUSED: return
+	if reviewing: reviewing = false;chart.end_review()
 	menu.visible = false;hud.visible = false;chart.visible = false
 	st = St.LOADING;loading_frames = 0;overlays.show_boot("Building the shoreline...")
 
@@ -248,7 +252,21 @@ func _overlay_action(a: String) -> void :
 		"help_back": _help(false)
 		"again": _start_pressed()
 		"keep": st = St.PLAY;overlays.close()
+		"review": _review(true)
 		"quit": get_tree().quit()
+
+# Race review: the results screen gives way to the big chart with every boat's track and a scrub bar
+func _review(on: bool) -> void :
+	if on:
+		if st != St.RESULTS or reviewing: return
+		overlays.close();review_vis = chart.visible;chart.visible = true;_set_big_map(true)
+		if chart.begin_review(game.review()): reviewing = true
+		else: _review_end()
+	elif reviewing: _review_end()
+
+func _review_end() -> void :
+	reviewing = false;chart.end_review();_set_big_map(false);chart.visible = review_vis
+	if st == St.RESULTS: overlays.show_results(game.results())
 
 func _set_big_map(on: bool) -> void :
 	big_map = on;chart.mode = "big" if on else "mini";chart.slot = 1 if on else 0;chart.req_span = 0.0;chart.over_key = ""
@@ -355,7 +373,9 @@ func _unhandled_input(ev: InputEvent) -> void :
 			if cancel: _pause(false)
 			return
 		St.RESULTS:
-			if cancel: _to_menu()
+			if cancel:
+				if reviewing: _review(false)
+				else: _to_menu()
 			return
 
 	if ev is InputEventJoypadButton and ev.pressed:
@@ -610,6 +630,9 @@ func _shots() -> void :
 			"pause": _pause(true)
 			"help_race": _help(true)
 			"results": fast_forward(3600.0, true);_show_results()
+			"review":
+				fast_forward(3600.0, true);_show_results();_review(true)
+				if float(opt.rvt) > -1e8: chart.review_t = float(opt.rvt);chart.scrub.set_value_no_signal(chart.review_t);chart._bar_text()
 		if opt.gust == "true" and sim: _toggle_gust()
 		if opt.cam == "helm": cam_mode = Cam.HELM;_update_camera(0.0)
 		elif opt.cam == "top": cam_mode = Cam.TOP

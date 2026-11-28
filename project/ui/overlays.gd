@@ -82,7 +82,7 @@ func show_results(r: Dictionary) -> void :
 			h.add_child(T.label("%d" % int(st[k].points), 15, T.ACC if me2 else T.TXT, me2))
 	v.add_child(Control.new())
 	var bh: = HBoxContainer.new();bh.add_theme_constant_override("separation", 12);v.add_child(bh)
-	_btn(bh, ("Next race" if r.series_more else "New series") if r.series else "Race again", "again", true);_btn(bh, "Keep sailing", "keep");_btn(bh, "Main menu", "menu")
+	_btn(bh, ("Next race" if r.series_more else "New series") if r.series else "Race again", "again", true);_btn(bh, "Review race", "review");_btn(bh, "Keep sailing", "keep");_btn(bh, "Main menu", "menu")
 
 func show_help(s: Dictionary) -> void :
 	settings = s
