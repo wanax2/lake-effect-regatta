@@ -65,7 +65,8 @@ void sky() {
 		vec2 toward_sun = normalize(L.xz + vec2(1e-5)) * 0.018;
 		float n = texture(cloud_noise, uv).r * 0.60 + texture(cloud_noise, uv * 2.7 + 0.31).r * 0.26 + texture(cloud_noise, uv * 7.1).r * 0.10 + texture(cloud_noise, uv * 17.0 + 0.7).r * 0.04;
 		float n_sun = texture(cloud_noise, uv + toward_sun).r * 0.60 + texture(cloud_noise, (uv + toward_sun) * 2.7 + 0.31).r * 0.26 + 0.07;
-		float cov = cloud_cover * 0.78 + 0.14 * gloom;
+		// (the noise bunches round its middle value: a straight scale left a fair-weather sky almost bare, so light cover gets a head start)
+		float cov = min(0.14 * smoothstep(0.02, 0.12, cloud_cover) + 0.64 * pow(max(cloud_cover, 0.0), 0.75), 0.80) + 0.14 * gloom;
 		float c = smoothstep(1.0 - cov - 0.16, 1.0 - cov + 0.16, n) * smoothstep(0.0, 0.10, d.y);
 		float thickn = smoothstep(1.0 - cov - 0.05, 1.0 - cov + 0.40, n);
 		float shadowed = smoothstep(-0.10, 0.22, n_sun - n) * 0.0 + smoothstep(1.0 - cov - 0.10, 1.0 - cov + 0.30, n_sun);   // more cloud towards the sun = this bit is in shade

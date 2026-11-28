@@ -210,9 +210,10 @@ void fragment() {
 		if (ssr_steps > 0 && rdir.z < 0.2) {
 			vec3 p = VERTEX;
 			float step_len = max(0.35, surf * 0.035);
-			float jitter = hash21(FRAGCOORD.xy + fract(sim_time) * 7.0);
+			float jitter = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));   // even, still dither: no sparkle from frame to frame
 			p += rdir * step_len * jitter;
 			for (int i = 0; i < ssr_steps; i++) {
+				vec3 prev = p;
 				p += rdir * step_len;
 				step_len *= 1.30;
 				vec4 clip = PROJECTION_MATRIX * vec4(p, 1.0);
@@ -220,7 +221,16 @@ void fragment() {
 				if (clip.w <= 0.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
 				float sd = scene_depth(uv, INV_PROJECTION_MATRIX);
 				float pd = -p.z;
-				if (sd < 150000.0 && pd > sd && pd - sd < max(2.0, step_len * 2.5 + pd * 0.04)) {
+				// (a sail is a sheet: the ray may be well behind it by the time a step lands, so the allowance grows with the step)
+				if (sd < 150000.0 && pd > sd && pd - sd < max(2.0, step_len * 4.0 + pd * 0.06)) {
+					// home in on the crossing between the last two samples, so edges land where they are and not a step late
+					vec3 lo = prev, hi = p;
+					for (int k = 0; k < 4; k++) {
+						vec3 mid = (lo + hi) * 0.5;
+						vec4 mc = PROJECTION_MATRIX * vec4(mid, 1.0);
+						vec2 muv = mc.xy / mc.w * 0.5 + 0.5;
+						if (-mid.z > scene_depth(muv, INV_PROJECTION_MATRIX)) { hi = mid; uv = muv; pd = -mid.z; } else lo = mid;
+					}
 					vec2 e = smoothstep(vec2(0.0), vec2(0.08), uv) * (1.0 - smoothstep(vec2(0.92), vec2(1.0), uv));
 					float h2 = e.x * e.y * (1.0 - smoothstep(float(ssr_steps) * 0.75, float(ssr_steps), float(i)));
 					refl_col = mix(refl_col, textureLod(screen_tex, uv, clamp(log2(max(pd * 0.012, 1.0)), 0.0, 2.5) + 2.0 * clamp(unresolved * 2.0, 0.0, 1.0)).rgb, h2);
