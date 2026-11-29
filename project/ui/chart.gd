@@ -213,7 +213,15 @@ func _draw() -> void :
 		var o: = _p(tex_c.x - tex_span / 2, tex_c.y - tex_span / 2);draw_texture_rect(tex, Rect2(o, Vector2(tex_span * sc, tex_span * sc)), false)
 
 	if over.has("soundings"):
+		# (soundings are picked for the big chart: on a small one they would sit on top of each other, so each keeps its distance)
+		var gap: = 44.0 if mode == "mini" else 30.0; var put: Array[Vector2] = []
 		for s in over.soundings:
+			var sp: = _p(s.x, s.z); var free: = sp.x > -20.0 and sp.y > (26.0 if mode == "mini" else -20.0) and sp.x < size.x + 20.0 and sp.y < size.y + 20.0
+			if free:
+				for q in put:
+					if absf(q.x - sp.x) < gap and absf(q.y - sp.y) < gap * 0.6: free = false;break
+			if not free: continue
+			put.push_back(sp)
 			_txt(_p(s.x, s.z) - Vector2(0, 7), ("%.1f" % s.y) if s.y < 10.0 else ("%.0f" % s.y), 12, Color(0.12, 0.18, 0.24, 0.8), 1)
 		var hc: = Color("3a2a5a")
 		for hz in over.hazards:
@@ -271,7 +279,8 @@ func _draw() -> void :
 		draw_rect(Rect2(size.x - 14 - px, size.y - 16, px, 2.5), INK)
 		_txt(Vector2(size.x - 14, size.y - 36), (("%.2f" % nm) if nm < 1 else ("%.0f" % nm)) + " nm", 12, INK, 2, true)
 	if mode == "mini":
-		_txt(Vector2(8, 5), "Chart  -  %s or click to enlarge" % Controls.first_key("chart"), 11, Color(0.1, 0.17, 0.23, 0.75))
+		draw_rect(Rect2(0, 0, size.x, 22), Color(1, 1, 1, 0.72))
+		_txt(Vector2(8, 4), "Chart  -  %s or click to enlarge" % Controls.first_key("chart"), 11, Color(0.1, 0.17, 0.23, 0.9))
 	elif mode == "big":
 		if not review.is_empty(): _txt(Vector2(12, 8), "Race review  -  wheel zoom  -  drag to pan  -  Esc for the results", 13, INK, 0, true)
 		else: _txt(Vector2(12, 8), ("Chart  -  wheel zoom  -  drag to pan  -  %s to close" % Controls.first_key("chart")) if follow else ("Chart  -  %s to follow the boat  -  %s to close" % [Controls.first_key("chart_follow"), Controls.first_key("chart")]), 13, INK, 0, true)

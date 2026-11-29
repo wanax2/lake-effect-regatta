@@ -277,11 +277,14 @@ double coarseElevation(double x, double z) {
   return landHeight(-c, lk, x, z);
 }
 double fetch(double x, double z, double dx, double dz, double maxD) {
+  // The coastline is coarser than the charts (at the head of Cayuga Lake it puts 500 m of charted water ashore), so
+  // near any shore the charted depth decides what is water; out in the open the coastline distance sets the stride.
   double t = 0;
-  for (int k = 0; k < 64 && t < maxD; k++) {
-    double sd = coarseSD(x + dx * t, z + dz * t);
-    if (sd < 50) { double e = signedDist(x + dx * t, z + dz * t).sd; if (e < 0) return t; t += std::max(60.0, e * 0.9); }
-    else t += std::max(80.0, sd * 0.9);
+  for (int k = 0; k < 500 && t < maxD; k++) {
+    double px = x + dx * t, pz = z + dz * t, c = coarseSD(px, pz);
+    if (c > 1500) { t += std::max(80.0, (c - 1400) * 0.9); continue; }
+    if (c < -1500 || depthAt(px, pz).depth < 0.05) return t;
+    t += 60;
   }
   return std::min(t, maxD);
 }
