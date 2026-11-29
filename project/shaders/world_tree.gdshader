@@ -32,7 +32,7 @@ void vertex() {
 void fragment() {
 	float n1 = texture(detail, v_world.xz * 0.35 + v_world.y * 0.21).r;
 	float n2 = texture(detail, v_world.xy * 1.3 + v_world.z * 0.9).r;
-	vec3 leaf = 0.66 * pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2)) * (0.62 + 0.76 * n1) * (0.85 + 0.3 * n2);
+	vec3 leaf = 0.72 * pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2)) * (0.62 + 0.76 * n1) * (0.85 + 0.3 * n2);
 	leaf = mix(vec3(dot(leaf, vec3(0.3, 0.6, 0.1))), leaf, 0.86);                           // summer leaves are a duller green than paint
 	leaf = mix(leaf, leaf * vec3(1.18, 1.10, 0.7), smoothstep(0.62, 0.9, n1) * 0.4);      // sunlit new growth
 	vec3 bark = bark_col * (0.7 + 0.6 * n2);

@@ -21,6 +21,9 @@ void fragment() {
 	NORMAL = nv;
 	float n1 = texture(detail, v_world.xz * 0.21 + v_world.y * 0.13).r;
 	vec3 base = pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2));
+	// white paint in full sun burned out to blank paper: the brightest walls are held back, and each building is weathered a little differently
+	float lum = dot(base, vec3(0.3, 0.6, 0.1));
+	base *= mix(1.0, 0.66, smoothstep(0.30, 0.85, lum));
 	float wall = step(abs(nw.y), 0.35) * step(0.25, COLOR.a);
 	vec3 c = base * (0.86 + 0.28 * n1);
 	float rough = 0.85, spec = 0.3;

@@ -27,16 +27,28 @@ void fragment() {
 	float n1 = texture(detail, uv * 0.19).r, n2 = texture(detail, uv * 0.031 + 0.4).r;
 	vec3 c = pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2)) * (0.80 + 0.40 * n1) * (0.9 + 0.2 * n2);
 	if (rocky > 0.0) {
-		// armour stone: cells of blocks with dark joints
-		float n3 = texture(detail, uv * 0.07 + 0.2).r;
-		vec2 q = uv * vec2(0.52, 0.71) + vec2(n3, n2) * 2.6; q.x += 0.5 * floor(q.y);        // staggered, wandering courses
-		vec2 id = floor(q); vec2 f = fract(q) - 0.5;
-		float joint = smoothstep(0.50, 0.33, max(abs(f.x), abs(f.y)) + (n1 - 0.5) * 0.25);
-		float tone = fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5453);
-		c *= mix(1.0, (0.55 + 0.45 * joint) * (0.78 + 0.44 * tone), rocky);
+		// armour stone: a jumble of separate blocks (nearest-stone cells), each with its own tone and its own tilt,
+		// dark in the gaps between them
+		vec2 q = uv * 0.78 + (vec2(n1, n2) - 0.5) * 0.5;
+		vec2 cell = floor(q), fq = fract(q);
+		float d1 = 9.0, d2 = 9.0; vec2 near_id = vec2(0.0), near_off = vec2(0.0);
+		for (int yy = -1; yy <= 1; yy++) for (int xx = -1; xx <= 1; xx++) {
+			vec2 o = vec2(float(xx), float(yy)); vec2 id2 = cell + o;
+			vec2 h = fract(sin(vec2(dot(id2, vec2(127.1, 311.7)), dot(id2, vec2(269.5, 183.3)))) * 43758.5453);
+			vec2 r = o + 0.15 + 0.7 * h - fq; float dd = dot(r, r);
+			if (dd < d1) { d2 = d1; d1 = dd; near_id = id2; near_off = r; } else if (dd < d2) d2 = dd;
+		}
+		float gap = sqrt(d2) - sqrt(d1);                                 // 0 in the joint between two stones
+		float joint = smoothstep(0.02, 0.16, gap + (n1 - 0.5) * 0.06);
+		float tone = fract(sin(dot(near_id, vec2(12.9898, 78.233))) * 43758.5453);
+		float tint = fract(tone * 7.31);
+		c *= mix(1.0, (0.30 + 0.70 * joint) * (0.74 + 0.46 * tone), rocky);
+		c = mix(c, c * vec3(1.06, 1.0, 0.90), rocky * step(0.6, tint) * 0.6);         // some blocks are warmer stone
 		vec2 dn = texture(detail_n, uv * 0.6).xy * 2.0 - 1.0;
 		vec3 t1 = normalize(cross(nw, abs(nw.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0))), t2 = cross(nw, t1);
-		nw = safe_dir(nw + (t1 * dn.x + t2 * dn.y) * 0.55 * rocky, nw);
+		// each block is a little dome leaning its own way
+		vec2 lean = (vec2(tone, tint) - 0.5) * 0.7 - near_off * 0.9 * (1.0 - joint * 0.5);
+		nw = safe_dir(nw + (t1 * (dn.x * 0.35 + lean.x) + t2 * (dn.y * 0.35 + lean.y)) * 0.6 * rocky, nw);
 		nv = safe_dir((VIEW_MATRIX * vec4(nw, 0.0)).xyz, nv);
 	}
 	float wet = (1.0 - smoothstep(0.1, 0.7, v_world.y)) * wetline;

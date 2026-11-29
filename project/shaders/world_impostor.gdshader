@@ -61,7 +61,7 @@ void fragment() {
 	}
 	if (inside + trunk < 0.5) discard;
 	float ao = (0.62 + 0.38 * smoothstep(0.1, 0.95, u.y)) * (0.80 + 0.20 * bulge);
-	vec3 leaf = 0.60 * pow(max(COLOR.rgb * ao, vec3(0.0)), vec3(2.2)) * (0.62 + 0.76 * n) * (0.88 + 0.24 * n2);
+	vec3 leaf = 0.64 * pow(max(COLOR.rgb * ao, vec3(0.0)), vec3(2.2)) * (0.62 + 0.76 * n) * (0.88 + 0.24 * n2);
 	leaf = mix(vec3(dot(leaf, vec3(0.3, 0.6, 0.1))), leaf, 0.86);
 	ALBEDO = mix(bark_col, leaf, inside);
 	ROUGHNESS = 0.85;
