@@ -10,6 +10,10 @@ var show_help: = true
 var dial_pos: = Vector2.ZERO
 var big_chart: = false
 var _boxes: = {}
+# What the mouse can use on the trim panel, rebuilt with every draw: {rect, kind, index, track}. kind "bar" and
+# "control" are sliders (track = the bar itself), "action" is a button (index = the action name).
+var hits: Array = []
+var hover: = -1
 
 func _ready() -> void :
 	mouse_filter = Control.MOUSE_FILTER_IGNORE;set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -36,6 +40,7 @@ func _lvl(i: int) -> Color:
 	return [T.TXT, T.GOOD, T.WARN, T.BAD][clampi(i, 0, 3)]
 
 func _draw() -> void :
+	hits.clear()
 	if h.is_empty(): return
 	var W: = size.x; var H: = size.y
 	_instruments(W)
@@ -92,15 +97,22 @@ func _tell(x: float, y: float, d: Dictionary) -> void :
 	_txt(x + 60 * K, y + 2 * K, d.name, 10, T.DIM, 1, true)
 	_txt(x + 60 * K, y + 17 * K, d.state, 11, T.LINE if not active else _lvl(int(d.level)), 1, true)
 
-func _chip(cx: float, y: float, t: String, on: bool, oc: = T.ACC) -> float:
+func hit_at(p: Vector2) -> Dictionary:
+	for k in hits:
+		var r: Rect2 = k.rect
+		if r.has_point(p): return k
+	return {}
+
+func _chip(cx: float, y: float, t: String, on: bool, oc: = T.ACC, act: = "") -> float:
 	var w: = _tw(t, 11, true) + 16 * K
+	if act != "": hits.append({"rect": Rect2(cx, y - 2 * K, w, 26 * K), "kind": "action", "index": act})
 	_box(Rect2(cx, y, w, 22 * K), oc if on else T.LINE, 11 * K);_txt(cx + w / 2, y + 4 * K, t, 11, T.INK if on else T.DIM, 1, true)
 	return cx + w + 6 * K
 
 func _trim_panel(H: float) -> void :
 	var tells: Array = h.tells; var bars: Array = h.bars; var ctl: Array = h.controls
 	var ctl_rows: = int(ceil(ctl.size() / 2.0)); var flags: = bool(h.capsized) or bool(h.aground) or bool(h.kite_up)
-	var pw: = 300 * K; var ph: = (64 + bars.size() * 24 + 34 + 22 + ctl_rows * 19 + (30 if flags else 6) + 14) * K
+	var pw: = 300 * K; var ph: = (64 + bars.size() * 24 + 34 + 28 + ctl_rows * 19 + (30 if flags else 6) + 14) * K
 	var px: = 16 * K; var py: = H - ph - 16 * K
 	_box(Rect2(px, py, pw, ph), T.PANEL2, 10)
 	var y: = py + 10 * K
@@ -112,12 +124,21 @@ func _trim_panel(H: float) -> void :
 		_txt(px + 12 * K, y, b.name, 12, T.DIM)
 		var tr: = Rect2(px + 70 * K, y + 5 * K, 176 * K, 8 * K);_box(tr, T.LINE, 4)
 		if float(b.v) > 0.01: _box(Rect2(tr.position, Vector2(tr.size.x * float(b.v), tr.size.y)), cols[int(b.col)], 4)
+		var bn: String = String(b.name).to_lower()
+		if bn == "main" or bn == "jib" or bn == "hike":
+			hits.append({"rect": Rect2(px + 6 * K, y - 2 * K, pw - 12 * K, 22 * K), "kind": "bar", "index": bn, "track": tr})
+			draw_circle(Vector2(tr.position.x + tr.size.x * float(b.v), tr.position.y + tr.size.y / 2), 6 * K, Color("f2f5f7"))
+		elif bn == "kite": hits.append({"rect": Rect2(px + 6 * K, y - 2 * K, pw - 12 * K, 22 * K), "kind": "action", "index": "kite"})
 		_txt(px + pw - 14 * K, y, "%d" % int(round(float(b.v) * 100.0)), 12, T.TXT, 2);y += 24 * K
 	y += 4 * K
 	var cx: = px + 12 * K
-	cx = _chip(cx, y, "Auto-trim", h.auto_trim);cx = _chip(cx, y, "Auto-hike", h.auto_hike);cx = _chip(cx, y, "Autopilot", h.autopilot)
+	cx = _chip(cx, y, "Auto-trim", h.auto_trim, T.ACC, "autotrim");cx = _chip(cx, y, "Auto-hike", h.auto_hike, T.ACC, "autohike");cx = _chip(cx, y, "Autopilot", h.autopilot, T.ACC, "autopilot")
 	y += 30 * K
-	_txt(px + 12 * K, y, "SAIL CONTROLS  -  " + ("manual" if h.manual_controls else "auto") + ("   (%s %s pick   %s %s adjust)" % [Controls.first_key("ctl_prev"), Controls.first_key("ctl_next"), Controls.first_key("ctl_ease"), Controls.first_key("ctl_pull")]), 10, T.DIM, 0, true);y += 20 * K
+	var hw: = _txt(px + 12 * K, y + 3 * K, "SAIL CONTROLS", 10, T.DIM, 0, true)
+	if ctl.size() > 0:
+		var ax: = _chip(px + 20 * K + hw, y - 1 * K, "Auto", not h.manual_controls, T.ACC, "ctl_auto")
+		_txt(ax + 2 * K, y + 3 * K, "drag, or %s %s  %s %s" % [Controls.first_key("ctl_prev"), Controls.first_key("ctl_next"), Controls.first_key("ctl_ease"), Controls.first_key("ctl_pull")], 10, T.DIM)
+	y += 26 * K
 	var col_w: = (pw - 24 * K) / 2
 	for i in ctl.size():
 		var c: Dictionary = ctl[i]; var x: = px + 12 * K + (i % 2) * col_w; var yy: = y + (i / 2) * 19 * K
@@ -129,11 +150,13 @@ func _trim_panel(H: float) -> void :
 			var mid: = tr.position.x + tr.size.x / 2; var e: = tr.position.x + tr.size.x * v
 			draw_rect(Rect2(minf(mid, e), tr.position.y, absf(e - mid) + 1, tr.size.y), T.ACC);draw_rect(Rect2(mid - 0.5, tr.position.y - 2 * K, 1.5, tr.size.y + 4 * K), T.TXT)
 		elif v > 0.02: _box(Rect2(tr.position, Vector2(tr.size.x * v, tr.size.y)), T.ACC, 3)
+		draw_circle(Vector2(tr.position.x + tr.size.x * v, tr.position.y + tr.size.y / 2), 5 * K, Color("f2f5f7"))
+		hits.append({"rect": Rect2(x - 4 * K, yy - 1 * K, col_w - 4 * K, 18 * K), "kind": "control", "index": i, "track": tr})
 	y += ctl_rows * 19 * K + 6 * K
 	cx = px + 12 * K
 	if h.capsized: cx = _chip(cx, y, "Capsized - press R", true, T.BAD)
 	if h.aground: cx = _chip(cx, y, "Aground", true, T.WARN)
-	if h.kite_up: cx = _chip(cx, y, "Spinnaker", true, T.BLUE)
+	if h.kite_up: cx = _chip(cx, y, "Spinnaker", true, T.BLUE, "kite")
 
 func _flag(x: float, y: float, w: float, hh: float, f: String) -> void :
 	var bl: = Color("1d4fa0"); var ye: = Color("f2c200"); var rd: = Color("c8102e"); var wh: = Color.WHITE; var bk: = Color("111111")

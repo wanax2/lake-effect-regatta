@@ -62,6 +62,7 @@ var show_lay: = true
 var gust_view: = false
 var big_map: = false
 var reviewing: = false
+var hud_drag: = {}
 var review_vis: = true
 var view_drag: = false
 var finish_wall: = -1.0
@@ -77,7 +78,7 @@ var aq_hold: = 0.0
 
 
 
-var opt: = {"shot": "", "screen": "", "tab": "", "frames": 40, "warm": 0.0, "set": "", "cam": "", "gfx": -1, "hud": "", "wx": "", "kite": "", "backdrop": "", "view": "", "orbit": "", "perf": "", "run": 0.0, "gust": "", "tcam": "", "pick": "", "find": "", "rvt": -1e9}
+var opt: = {"shot": "", "screen": "", "tab": "", "frames": 40, "warm": 0.0, "set": "", "cam": "", "gfx": -1, "hud": "", "wx": "", "kite": "", "backdrop": "", "view": "", "orbit": "", "perf": "", "run": 0.0, "gust": "", "tcam": "", "pick": "", "find": "", "rvt": -1e9, "click": ""}
 var frame: = 0
 
 func _ready() -> void :
@@ -355,6 +356,7 @@ func _toast(text: String) -> void :
 	game.toast_msg(text, "tip")
 
 func _unhandled_input(ev: InputEvent) -> void :
+	if st != St.PLAY and ev is InputEventMouseMotion: Input.set_default_cursor_shape(Input.CURSOR_ARROW);hud_drag = {}
 	if ev.is_action_pressed("fullscreen"):
 		settings.fullscreen = not settings.fullscreen;_apply_settings(true)
 		if menu: menu.refresh()
@@ -394,11 +396,27 @@ func _unhandled_input(ev: InputEvent) -> void :
 			JOY_BUTTON_RIGHT_STICK:
 				look_yaw = 0.0;look_pitch = -0.05;cam_yaw = 0.0
 	if ev is InputEventMouseButton:
+		if ev.button_index == MOUSE_BUTTON_LEFT and hud.visible:
+			# the trim panel takes the mouse first: its bars are sliders, its chips are buttons
+			if ev.pressed:
+				var hit: Dictionary = hud.hit_at(hud.make_canvas_position_local(ev.position))
+				if not hit.is_empty():
+					if String(hit.kind) == "action": game.action(String(hit.index))
+					else: hud_drag = hit;_hud_slide(ev.position)
+					return
+			elif not hud_drag.is_empty(): hud_drag = {};return
 		if ev.button_index == MOUSE_BUTTON_LEFT or ev.button_index == MOUSE_BUTTON_RIGHT: view_drag = ev.pressed
 		elif ev.pressed and (ev.button_index == MOUSE_BUTTON_WHEEL_UP or ev.button_index == MOUSE_BUTTON_WHEEL_DOWN):
 			cam_dist = clampf(cam_dist * exp(-0.12 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else 0.12), 0.25, 40.0 if cam_mode == Cam.TOP else 12.0)
 		return
 	if ev is InputEventMouseMotion:
+		if not hud_drag.is_empty():
+			if ev.button_mask & MOUSE_BUTTON_MASK_LEFT: _hud_slide(ev.position)
+			else: hud_drag = {}
+			return
+		if hud.visible and not view_drag:
+			var over: bool = not hud.hit_at(hud.make_canvas_position_local(ev.position)).is_empty()
+			Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if over else Input.CURSOR_ARROW)
 		if view_drag:
 			if cam_mode == Cam.HELM: look_yaw -= ev.relative.x * 0.004;look_pitch = clampf(look_pitch - ev.relative.y * 0.003, -0.9, 0.9)
 			else: cam_yaw -= ev.relative.x * 0.005;cam_pitch = clampf(cam_pitch + ev.relative.y * 0.004, 0.03, 1.45)
@@ -418,6 +436,13 @@ func _unhandled_input(ev: InputEvent) -> void :
 	else:
 		for a in ["tack", "autotrim", "kite", "autopilot", "warp_up", "warp_down", "ctl_prev", "ctl_next", "ctl_reset", "protest", "penalty"]:
 			if ev.is_action_pressed(a): game.action(a);break
+
+# Dragging a bar on the trim panel: the mouse's place along the bar is the new setting
+func _hud_slide(at: Vector2) -> void :
+	var tr: Rect2 = hud_drag.track
+	var v: = clampf((hud.make_canvas_position_local(at).x - tr.position.x) / maxf(tr.size.x, 1.0), 0.0, 1.0)
+	if String(hud_drag.kind) == "control": game.hud_set("control", int(hud_drag.index), v)
+	else: game.hud_set(String(hud_drag.index), 0, v)
 
 func _toggle_lay() -> void :
 	show_lay = not show_lay;_view_settings()
@@ -634,6 +659,13 @@ func _shots() -> void :
 				fast_forward(3600.0, true);_show_results();_review(true)
 				if float(opt.rvt) > -1e8: chart.review_t = float(opt.rvt);chart.scrub.set_value_no_signal(chart.review_t);chart._bar_text()
 		if opt.gust == "true" and sim: _toggle_gust()
+		if String(opt.click) != "":   # --click=x:y[:x2:y2]  press at x,y (and drag to x2,y2), as the mouse would
+			var cq: PackedStringArray = String(opt.click).split(":")
+			var c0: = Vector2(float(cq[0]), float(cq[1])); var c1: = c0 if cq.size() < 4 else Vector2(float(cq[2]), float(cq[3]))
+			var e1: = InputEventMouseButton.new();e1.button_index = MOUSE_BUTTON_LEFT;e1.pressed = true;e1.position = c0;e1.button_mask = MOUSE_BUTTON_MASK_LEFT;_unhandled_input(e1)
+			var e2: = InputEventMouseMotion.new();e2.position = c1;e2.button_mask = MOUSE_BUTTON_MASK_LEFT;_unhandled_input(e2)
+			var e3: = InputEventMouseButton.new();e3.button_index = MOUSE_BUTTON_LEFT;e3.pressed = false;e3.position = c1;_unhandled_input(e3)
+			print("CLICK ", c0, " -> ", c1, "  hits ", hud.hits.size(), "  hit ", hud.hit_at(c0))
 		if opt.cam == "helm": cam_mode = Cam.HELM;_update_camera(0.0)
 		elif opt.cam == "top": cam_mode = Cam.TOP
 	if frame == int(opt.frames):

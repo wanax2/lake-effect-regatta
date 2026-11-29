@@ -197,6 +197,7 @@ class LfxGame : public RefCounted {
     ClassDB::bind_method(D_METHOD("menu_info"), &LfxGame::menu_info);
     ClassDB::bind_method(D_METHOD("get_cfg"), &LfxGame::get_cfg);
     ClassDB::bind_method(D_METHOD("review"), &LfxGame::review);
+    ClassDB::bind_method(D_METHOD("hud_set", "what", "index", "value"), &LfxGame::hud_set);
     ClassDB::bind_method(D_METHOD("set_cfg", "values"), &LfxGame::set_cfg);
     ClassDB::bind_method(D_METHOD("get_extra"), &LfxGame::get_extra);
     ClassDB::bind_method(D_METHOD("set_extra", "json_text"), &LfxGame::set_extra);
@@ -673,6 +674,26 @@ class LfxGame : public RefCounted {
       sailSel = ((sailSel + (a == "ctl_next" ? 1 : -1)) % (int)items.size() + (int)items.size()) % (int)items.size();
       auto& it = items[sailSel]; char m[120]; std::snprintf(m, 120, "%s: %.0f%%   , ease  . pull  N = trim assist", it.name, (*it.v - it.lo) / (it.hi - it.lo) * 100); toast(m);
     } else if (a == "ctl_reset") { b.manualControls = false; toast("Sail controls back on the trim assist"); }
+    else if (a == "ctl_auto") { b.manualControls = !b.manualControls; toast(b.manualControls ? "Sail controls: yours now" : "Sail controls back on the trim assist"); }
+    else if (a == "autohike") { mc.aHike = !mc.aHike; toast(mc.aHike ? "Auto-hike on" : "Auto-hike off - hike with the keys or the Hike bar"); }
+  }
+  // Set something on the trim panel directly (the mouse on the HUD): "main", "jib", "hike" take the bar's 0..1;
+  // "control" sets sail control `index` to 0..1 of its range. Whatever is set by hand comes off its automatic helper.
+  void hud_set(const String& what, int index, double v) {
+    if (!sim) return; std::string w = U8(what); Boat& b = *sim->player; v = clampd(v, 0, 1);
+    if (w == "main" || w == "jib") {
+      if (w == "main") b.mainSheet = 1 - v; else if (b.spec->jib.present) b.jibSheet = 1 - v;
+      manualTrimT = sim->t;
+      if (mc.aTrim) { mc.aTrim = false; toast("Auto-trim off - the sheets stay where you set them"); }
+    } else if (w == "hike") {
+      if (!b.capsized) b.hike = v;
+      if (mc.aHike) { mc.aHike = false; toast("Auto-hike off - the crew stays where you put them"); }
+    } else if (w == "control") {
+      auto items = sailControlItems(b); if (index < 0 || index >= (int)items.size()) return;
+      sailSel = index; auto& it = items[index];
+      if (!b.manualControls) { b.manualControls = true; toast("Sail controls: yours now (click Auto to give them back)"); }
+      *it.v = it.lo + v * (it.hi - it.lo);
+    }
   }
   void toast_msg(const String& text, const String& kind) { toast(U8(text), U8(kind)); }
 
