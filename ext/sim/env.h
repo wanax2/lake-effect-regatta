@@ -20,6 +20,9 @@ struct Conditions {
   double gustiness = 0.5;   // 0..1 puff/lull amplitude
   double shiftiness = 0.5;  // 0..1 oscillating + persistent shift amplitude
   double oscPeriod = 420, oscAmp = 6;  // oscillating shift period (s) and amplitude (deg at shiftiness 1)
+  // a set pattern of shifts for drills and practice (0 = the natural mix above). Times are from patT0 (the gun).
+  //   1 fast oscillating, 2 slow oscillating, 3 sea-breeze veer, 4 frontal shift, 5 persistent shift
+  int pattern = 0; double patT0 = 0, patPhase = 0, patSign = 1, patShiftT = 420;
   double puffVeer = 6;      // deg the wind veers (clockwise) in a full puff, backs in a lull (N hemisphere)
   // clock: local time (hours) at sim t = 0; sim time advances it (time warp included)
   double tod = 14;
@@ -65,6 +68,7 @@ double puffWeight(double t);   // puff life-cycle cross-fade (the water shader u
 struct Wind { double tws, twd, gust; };
 Wind windAt(double x, double z, double t);          // full local wind (gusts, shifts, breeze, front)
 Wind meanWindAt(double x, double z, double t);      // no puffs/oscillations: use for laying out courses
+double patternShift(double t);                      // the set shift pattern (Conditions::pattern) at sim time t, degrees
 double shoreFactor(double x, double z, double twd);  // old shore shadow; returns 1 while S.terrainWind is on (windAt includes it)
 // local mean-wind speed factor (relative to S.tws) on an n x n grid centred on (cx,cz) - for water shading / overlays
 void windFactorGrid(double cx, double cz, double cell, int n, float* out, double t);

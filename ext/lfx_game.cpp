@@ -39,6 +39,24 @@ static const char* M3[] = {"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug
 static const char* MONTH_N[] = {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
 static const char* compass8(double d) { static const char* N[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"}; return N[(int)std::floor(wrap360(d + 22.5) / 45) % 8]; }
 
+template <typename... A> static std::string fv(const char* f, A... a) { char b[240]; std::snprintf(b, sizeof b, f, a...); return b; }
+static double w180(double a) { a = std::fmod(a + 180.0, 360.0); if (a < 0) a += 360; return a - 180; }
+// ---------------------------------------------------------------- drills
+// Short practice races built round one lesson: a set pattern of wind shifts (Env pattern 1-5), one coach boat or a fleet,
+// one lap, and a tip. The game keeps score of how much of each leg was sailed on the favoured tack or gybe.
+struct Drill { const char* id; const char* title; const char* tip; int pattern; int fleet; const char* focus; };
+static const Drill DRILLS[] = {
+  {"headers", "Tack on the headers", "The wind swings 10 degrees each way every minute or two. Tack when you are headed.", 1, 1, "up"},
+  {"slow", "Play the slow swing", "Each swing takes a whole beat: start on the lifted tack and stay on it until it heads you.", 2, 1, "up"},
+  {"persistent", "Sail into the new wind", "The wind will keep turning one way all beat. Go first toward the side it is turning to.", 5, 1, "up"},
+  {"seabreeze", "Sea breeze: go right", "The breeze flickers but keeps veering, turning to the right. Favour the right side of the beat.", 3, 1, "up"},
+  {"front", "The front", "A front will swing the wind 35 degrees early in the race. Stay near the middle, then take the lifted tack.", 4, 1, "up"},
+  {"gybe", "Gybe on the lifts", "Downwind it is the other way round: when a shift points you above the mark, gybe.", 1, 1, "down"},
+  {"start", "Hit the line at the gun", "Seven boats. Be on the line at full speed when the gun goes.", 0, 7, "start"},
+};
+static const int NDRILLS = (int)(sizeof(DRILLS) / sizeof(DRILLS[0]));
+static const Drill* findDrill(const std::string& id) { for (auto& d : DRILLS) if (id == d.id) return &d; return nullptr; }
+
 // ---------------------------------------------------------------- settings
 struct MenuCfg {
   std::string mode = "buoy", boat = "ilca7", season = "jul", distanceRace = "niag_roch";
@@ -50,12 +68,13 @@ struct MenuCfg {
   bool liveWx = false; int liveDay = 0, liveHour = 14;
   int seasonRaces = 6, crewMode = 0;
   std::string courseType = "wl", teamCourse = "dig_n", startFlag = "P"; bool scp = false, protests = true; int teamSize = 3;
+  int windPattern = 0; std::string drill = "headers";
   std::string extra = "{}";   // the Godot shell's own settings (graphics, audio, keys), kept as JSON text
   json toJson() const {
     return {{"mode", mode}, {"boat", boat}, {"season", season}, {"distanceRace", distanceRace}, {"port", port}, {"windDir", windDir}, {"tws", tws}, {"gust", gust}, {"shift", shift},
             {"fleet", fleet}, {"skill", skill}, {"clen", clen}, {"laps", laps}, {"tod", tod}, {"rules", rules}, {"twoTurns", twoTurns}, {"aTrim", aTrim}, {"aHike", aHike}, {"aHelm", aHelm}, {"aLay", aLay},
             {"aiWatch", aiWatch}, {"aiSteer", aiSteer}, {"aiTactics", aiTactics}, {"aiStart", aiStart}, {"coach", coach}, {"seaBreeze", seaBreeze}, {"front", front}, {"mixed", mixed}, {"seasonRaces", seasonRaces}, {"crewMode", crewMode}, {"climate", climate},
-            {"courseType", courseType}, {"teamCourse", teamCourse}, {"startFlag", startFlag}, {"scp", scp}, {"protests", protests}, {"teamSize", teamSize}, {"liveWx", liveWx}, {"liveDay", liveDay}, {"liveHour", liveHour}, {"autoQ", autoQ}};
+            {"courseType", courseType}, {"teamCourse", teamCourse}, {"startFlag", startFlag}, {"scp", scp}, {"protests", protests}, {"teamSize", teamSize}, {"liveWx", liveWx}, {"liveDay", liveDay}, {"liveHour", liveHour}, {"autoQ", autoQ}, {"windPattern", windPattern}, {"drill", drill}};
   }
   void fromJson(const json& j) {
     auto S = [&](const char* k, std::string& v) { if (j.contains(k) && j[k].is_string()) v = j[k].get<std::string>(); };
@@ -65,7 +84,8 @@ struct MenuCfg {
     S("mode", mode); S("boat", boat); S("season", season); S("distanceRace", distanceRace); I("port", port); I("windDir", windDir); D("tws", tws); D("gust", gust); D("shift", shift);
     D("fleet", fleet); D("skill", skill); I("clen", clen); I("laps", laps); I("tod", tod); B("rules", rules); B("twoTurns", twoTurns); B("aTrim", aTrim); B("aHike", aHike); B("aHelm", aHelm); B("aLay", aLay);
     B("aiWatch", aiWatch); B("aiSteer", aiSteer); B("aiTactics", aiTactics); B("aiStart", aiStart); B("coach", coach); B("seaBreeze", seaBreeze); B("front", front); B("mixed", mixed); I("seasonRaces", seasonRaces); I("crewMode", crewMode); B("climate", climate);
-    S("courseType", courseType); S("teamCourse", teamCourse); S("startFlag", startFlag); B("scp", scp); B("protests", protests); I("teamSize", teamSize); B("liveWx", liveWx); I("liveDay", liveDay); I("liveHour", liveHour); B("autoQ", autoQ);
+    S("courseType", courseType); S("teamCourse", teamCourse); S("startFlag", startFlag); B("scp", scp); B("protests", protests); I("teamSize", teamSize); B("liveWx", liveWx); I("liveDay", liveDay); I("liveHour", liveHour); B("autoQ", autoQ); I("windPattern", windPattern); S("drill", drill);
+    windPattern = std::max(0, std::min(5, windPattern)); if (!findDrill(drill)) drill = "headers";
     liveDay = std::max(-1, std::min(6, liveDay)); liveHour = std::max(0, std::min(23, liveHour)); if (tod < 0 || tod >= NTOD) tod = 0;
     if (Env::monthOf(season) < 0 || season.size() != 3) { int m = Env::monthOf(season); season = M3[m >= 0 && m < 12 ? m : 6]; }
     clen = std::max(0, std::min(2, clen)); laps = std::max(1, std::min(3, laps)); fleet = std::max(1.0, std::min(14.0, fleet));
@@ -168,6 +188,50 @@ class LfxGame : public RefCounted {
   double acc = 0, timeScale = 1, manualTrimT = -1e9, helmHold = 0, shoalT = -99, coachT = 0;
   // Race review: every boat's position and heading, sampled every `dt` seconds of race time from a minute before
   // the gun. Long races halve the sample rate instead of growing without bound.
+  // ---- drills: favoured tack / gybe bookkeeping ----
+  const Drill* drillOn = nullptr;
+  struct DrillStats { double upFav = 0, upAll = 0, dnFav = 0, dnAll = 0, startDelay = -1, startSpeed = 0; int tacks = 0, gybes = 0, lastTack = 0; std::string cue; } ds;
+  // Which tack (upwind) or gybe (downwind) points closer to the next mark, and by how much (degrees; > 0 = the one you're on)
+  bool favoured(const Boat& b, bool& up, double& margin) {
+    V2 T; if (!sim->course || !b.race.started || b.race.finished || !legTarget(b, T)) return false;
+    double twd = b.twdW, brg = std::atan2(T.x - b.x, -(T.z - b.z)) * R2D; up = std::fabs(w180(brg - twd)) < 90;
+    Polar pol = polar(b.spec->id, std::max(2.0, b.twsW / KN)); double ang = up ? pol.up : std::min(pol.dn, 160.0);   // (a boat that runs dead downwind still has a better gybe once the wind shifts)
+    auto off = [&](int s) { return std::fabs(w180(twd - s * ang - brg)); };
+    margin = off(-b.tack()) - off(b.tack()); return true;
+  }
+  Dictionary drillReport() {
+    Dictionary d; d["title"] = S8(std::string("Drill: ") + drillOn->title); Array L; Boat& b = *sim->player; std::string focus = drillOn->focus;
+    auto pct = [](double a, double n) { return n > 1 ? a / n * 100 : -1.0; };
+    double up = pct(ds.upFav, ds.upAll), dn = pct(ds.dnFav, ds.dnAll);
+    if (focus == "start") {
+      if (ds.startDelay >= 0) L.push_back(S8(fv("You crossed the line %.1f s after the gun at %.0f%% of your upwind speed", ds.startDelay, ds.startSpeed * 100)));
+      L.push_back(S8(ds.startDelay < 0 ? std::string("You did not start") : ds.startDelay <= 3 && ds.startSpeed > 0.8 ? std::string("A sharp start: on time and at speed") :
+                     ds.startDelay <= 3 ? std::string("On time, but slow: sheet in sooner so you hit the line at full speed") : std::string("Late: hold closer to the line and pull the trigger earlier")));
+    }
+    if (up >= 0) L.push_back(S8(fv("Upwind you were on the favoured tack %.0f%% of the time (%d tacks)", up, ds.tacks)));
+    if (dn >= 0) L.push_back(S8(fv("Downwind you were on the favoured gybe %.0f%% of the time (%d gybes)", dn, ds.gybes)));
+    double main = focus == "down" ? dn : focus == "start" ? -1 : up;
+    if (main >= 0) L.push_back(S8(main >= 80 ? std::string("Sharp: you were on the right side of the shifts nearly all the time") : main >= 60 ? std::string("Good: a few shifts got away - tack (or gybe) a little sooner") :
+                                  std::string("Keep at it: when the other ") + (focus == "down" ? "gybe" : "tack") + " points closer to the mark, change over"));
+    for (auto& o : sim->boats) if (!o->isPlayer && o->race.finished && b.race.finished && sim->boats.size() == 2) {
+      double dt = b.race.finishT - o->race.finishT; L.push_back(S8(dt <= 0 ? fv("You beat the coach boat by %.0f s", -dt) : fv("The coach boat finished %.0f s ahead", dt)));
+    }
+    d["lines"] = L; return d;
+  }
+  void drillTrack(double dt) {
+    if (!drillOn || !sim || dt <= 0) return; Boat& b = *sim->player;
+    if (b.race.started && ds.startDelay < 0) { ds.startDelay = std::max(0.0, sim->raceClock()); Polar pol = polar(b.spec->id, std::max(2.0, b.twsW / KN)); double tgt = polarSpeed(b.spec->id, b.twsW / KN, pol.up); ds.startSpeed = tgt > 0.3 ? b.u / KN / tgt : 0; }
+    bool up; double m; ds.cue.clear();
+    if (!favoured(b, up, m)) return;
+    // (running dead downwind the wind flicks from one quarter to the other: a gybe only counts once the boat is clearly on the new one)
+    int tk = b.tack(); double ta = std::fabs(b.twa()) * R2D;
+    if (ta < 165 || ds.lastTack == 0) { if (ds.lastTack != 0 && tk != ds.lastTack) { if (up) ds.tacks++; else ds.gybes++; } ds.lastTack = tk; }
+    if (std::fabs(m) >= 4) { if (up) { ds.upAll += dt; if (m > 0) ds.upFav += dt; } else { ds.dnAll += dt; if (m > 0) ds.dnFav += dt; } }
+    const char* turn = up ? "tack" : "gybe";
+    if (m <= -4) ds.cue = fv("Headed by %.0f degrees: the other %s points closer to the mark - %s", -m, turn, turn);
+    else if (m >= 4) ds.cue = fv("Lifted by %.0f degrees: this %s is the one - stay on it", m, turn);
+    else ds.cue = fv("Even: neither %s is favoured", turn);
+  }
   struct Review { double rc0 = 0, dt = 2, next = -1e18; int n = 0; std::vector<std::vector<float>> xzp; std::vector<double> twd; void clear() { rc0 = 0; dt = 2; next = -1e18; n = 0; xzp.clear(); twd.clear(); } } rev;
   void recordReview() {
     if (!sim || !sim->course) return; double rc = sim->raceClock(); if (rc < -60) return;
@@ -268,7 +332,7 @@ class LfxGame : public RefCounted {
     fcKey = key;
   }
   SimConfig resolve() {
-    SimConfig c; c.mode = mc.mode == "season" ? "buoy" : mc.mode; c.boat = mc.boat; int port = mc.port;
+    SimConfig c; c.mode = mc.mode == "season" || mc.mode == "drill" ? "buoy" : mc.mode; c.boat = mc.boat; int port = mc.port;
     if (mc.mode == "season") {
       if (!season.active || season.boat != mc.boat || season.port != mc.port || season.points.size() >= (size_t)season.planned) season.reset(mc.boat, mc.port, mc.seasonRaces);
       c.boat = season.boat; port = season.port;
@@ -312,6 +376,14 @@ class LfxGame : public RefCounted {
         Env::forecast = fc; fcKey.clear();
       }
     }
+    c.windPattern = mc.mode == "free" || mc.mode == "distance" ? 0 : mc.windPattern;
+    if (const Drill* d = mc.mode == "drill" ? findDrill(mc.drill) : nullptr) {
+      // a drill: one lap of a windward-leeward, its own shift pattern, light puffs so the shifts stand out, no weather extras
+      c.windPattern = d->pattern; c.fleet = d->fleet; c.laps = 1; c.courseType = "wl"; c.startFlag = "P"; c.mixed = false;
+      c.climate = false; c.live = false; c.front = false; c.seaBreeze = false; c.gustiness = std::min(c.gustiness, 0.3);
+      c.shorten = false; c.courseChanges = false; if (d->fleet <= 1) c.skill = std::max(c.skill, 0.85);
+      if (c.tws < 6) c.tws = 8;
+    }
     return c;
   }
   bool startWith(const SimConfig& c) {
@@ -323,6 +395,8 @@ class LfxGame : public RefCounted {
     Boat& p = *sim->player; if (!p.ai) p.ai = new AIController(&p, sim.get(), 1.0);
     assistSide = p.tack(); coachText.clear(); seasonScored = false;
     timeScale = 1; autopilot = mc.aiWatch; hasHold = false; man.on = false; manualTrimT = -1e9; acc = 0; shoalT = -99; aLastT = aLt = -1; rev.clear();
+    drillOn = mc.mode == "drill" && findDrill(mc.drill) ? findDrill(mc.drill) : nullptr; ds = DrillStats();
+    if (drillOn) toast(std::string("Drill: ") + drillOn->title + ". " + drillOn->tip);
     inSteer = inSheet = inJib = inHike = inCtl = 0;
     return true;
   }
@@ -397,7 +471,7 @@ class LfxGame : public RefCounted {
   void updateCoach(double dt) {
     coachT -= dt; if (coachT > 0 || !sim) return; coachT = 0.5;
     coachText.clear();
-    Boat& b = *sim->player; AIController* ai = b.ai; if (!mc.coach || !ai || autopilot) return;
+    Boat& b = *sim->player; AIController* ai = b.ai; if ((!mc.coach && !drillOn) || !ai || autopilot) return;
     const BoatSpec& S = *b.spec; double ta = std::fabs(b.twa()) * R2D, rc = sim->raceClock();
     for (auto& op : sim->boats) {
       Boat* o = op.get(); if (o == &b || o->race.finished) continue;
@@ -417,10 +491,11 @@ class LfxGame : public RefCounted {
           if (early > 6) coachText = fmt("Early by %.0f s: ease the sheets and slow down", early);
           else if (early < -2) coachText = fmt("Late by %.0f s: sheet in and go for the line", -early);
           else coachText = "On time: build speed and hit the line at the gun";
-        } else coachText = "Pre-start: hold a few lengths below the line and watch the clock";
+        } else coachText = drillOn ? std::string(drillOn->tip) : std::string("Pre-start: hold a few lengths below the line and watch the clock");
       } else coachText = b.race.ocs ? "You're over: dip back below the line" : "Cross the start line";
       return;
     }
+    if (drillOn && !ds.cue.empty()) { coachText = ds.cue; return; }
     if ((ai->mode == "beat" || ai->mode == "run") && ai->planSide != b.tack() && !ai->reason.empty()) { coachText = ai->reason; return; }
     if (!ai->reason.empty() && ai->reason.find("layline") != std::string::npos && ai->planSide != b.tack()) { coachText = ai->reason; return; }
     if (b.race.started || !sim->course) {
@@ -647,6 +722,7 @@ class LfxGame : public RefCounted {
       acc = 0;
     }
     recordReview();
+    drillTrack(dt * timeScale);
     for (auto& e : sim->events) { Dictionary d; d["type"] = S8(e.type); d["flag"] = e.flag; ev.push_back(d); }
     sim->events.clear();
     if (sim->messages.size() > 200) sim->messages.erase(sim->messages.begin(), sim->messages.end() - 60);
@@ -863,6 +939,7 @@ class LfxGame : public RefCounted {
     std::string sub;
     if (sim->cfg.mode == "trial") sub = sim->newBest ? "New personal best - your ghost will race you next time." : (!sim->ghost.empty() ? "Your best is " + fmtTime(sim->ghostTime) + "." : "");
     else { int lk = Geo::lakeAt(b.x, b.z); sub = (lk >= 0 && lk < (int)Geo::lakes.size() ? Geo::lakes[lk].name : std::string("")) + "  -  " + b.spec->name + "  -  " + fmt("%.0f kn", sim->cfg.tws); }
+    if (drillOn) r["drill"] = drillReport();
     r["title"] = S8(title); r["sub"] = S8(sub); r["team"] = S8(sim->teamResult); r["mixed"] = mixed; r["place"] = myPlace; r["code"] = S8(myCode); r["new_best"] = sim->newBest;
     Array dec; for (auto& in : sim->incidents) if (in.heard && in.protested && !in.decision.empty() && in.decision != "Umpire penalty") dec.push_back(S8("Jury: " + in.decision));
     r["decisions"] = dec;

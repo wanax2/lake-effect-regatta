@@ -54,6 +54,11 @@ func show_results(r: Dictionary) -> void :
 	v.add_child(T.label(r.title, 36, T.TXT, true))
 	if String(r.sub) != "": v.add_child(T.label(r.sub, 15, T.DIM))
 	if String(r.team) != "": v.add_child(T.label(r.team, 16, T.ACC, true))
+	if r.has("drill"):
+		var dd: Dictionary = r.drill
+		v.add_child(T.label(dd.title, 18, T.ACC, true))
+		for ln in dd.lines:
+			var dl: = T.label(ln, 15, T.TXT);dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART;dl.custom_minimum_size = Vector2(760, 0);v.add_child(dl)
 	var dec: Array = r.decisions
 	for k in mini(dec.size(), 3): v.add_child(T.label(dec[k], 14, T.WARN))
 	if r.pending: v.add_child(T.label("Protests will be heard when the fleet has finished.", 14, T.DIM))

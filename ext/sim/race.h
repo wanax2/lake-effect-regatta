@@ -39,6 +39,7 @@ struct SimConfig {
   int teamSize = 3;                       // team racing: 2 or 3 boats a side
   bool protests = true;                   // fleet racing: fouls are settled by protests and a hearing (false: on-the-spot penalties, as with umpires)
   bool shorten = true, courseChanges = true;   // the committee may shorten (S flag) or move the windward mark (C flag)
+  int windPattern = 0;                    // a set shift pattern (Env::Conditions::pattern); 0 = natural shifts
 };
 double handicapFactor(const BoatSpec& s);  // corrected = elapsed * factor (PHRF time-on-time, or 100/D-PN)
 struct Message { std::string text, kind; double t; };

@@ -37,7 +37,9 @@ var live_t: = 0.0
 var live: = {}
 var boat_ids: Array = []
 
-const MODES: = [["buoy", "Buoy"], ["season", "Season"], ["distance", "Distance"], ["trial", "Time trial"], ["free", "Free sail"], ["match", "Match"], ["team", "Team"]]
+const DRILLS: = [["headers", "Tack on the headers"], ["slow", "Play the slow swing"], ["persistent", "Sail into the new wind"], ["seabreeze", "Sea breeze: go right"], ["front", "The front"], ["gybe", "Gybe on the lifts"], ["start", "Hit the line at the gun"]]
+const PATTERNS: = [[0, "Natural"], [1, "Oscillating, fast"], [2, "Oscillating, slow"], [3, "Sea breeze, veering"], [4, "A front: one big shift"], [5, "Persistent shift"]]
+const MODES: = [["buoy", "Buoy"], ["season", "Season"], ["distance", "Distance"], ["trial", "Time trial"], ["drill", "Drills"], ["free", "Free sail"], ["match", "Match"], ["team", "Team"]]
 const GROUPS: = [["dinghy", "Dinghies"], ["keelboat", "Keelboats"], ["bigboat", "Big boats"], ["offshore", "Offshore"], ["multihull", "Multihull"]]
 const DIRS: = ["Typical for venue", "N (000)", "NE (045)", "E (090)", "SE (135)", "S (180)", "SW (225)", "W (270)", "NW (315)", "Random"]
 const TODS: = ["Afternoon", "Morning", "Evening", "Midday", "Sunset", "Night"]
@@ -199,6 +201,7 @@ func _right(hb: HBoxContainer) -> void :
 	_slider(c, "tws", "Wind speed", 4, 25, 1, func(x): return "%d kn" % int(x), custom)
 	_slider(c, "gust", "Gusts", 0, 1, 0.05, func(x): return level(x), custom)
 	_slider(c, "shift", "Wind shifts", 0, 1, 0.05, func(x): return level(x), custom)
+	_sel(c, "windPattern", "Shift pattern", PATTERNS, func(): return cfg.mode not in ["free", "distance", "drill"])
 	_check(c, "seaBreeze", "Lake / sea breeze")
 	_check(c, "front", "A cold front passes", custom)
 	_button(c, "New forecast", _new_forecast, clim_on)
@@ -212,11 +215,12 @@ func _right(hb: HBoxContainer) -> void :
 	var buoys: = func(): return cfg.mode != "free" and cfg.mode != "distance"
 	var shaped: = func(): return cfg.mode in ["buoy", "season"]
 	_note(r, "racehelp", T.DIM)
+	_sel(r, "drill", "Drill", DRILLS, func(): return cfg.mode == "drill")
 	_sel(r, "teamSize", "Teams", [[2, "2 v 2"], [3, "3 v 3"], [4, "4 v 4"]], func(): return cfg.mode == "team")
 	_slider(r, "fleet", "Fleet", 1, 14, 1, func(x): return "%d boats" % int(x), fleet)
 	_slider(r, "skill", "Opposition", 0.3, 1, 0.05, func(x): return "Novice" if x < 0.5 else ("Club" if x < 0.8 else ("National" if x < 0.97 else "Olympic")), func(): return cfg.mode not in ["free", "trial"])
 	_sel(r, "clen", "Course length", [[0, "Short"], [1, "Medium"], [2, "Long"]], buoys)
-	_sel(r, "laps", "Laps", [[1, "1"], [2, "2"], [3, "3"]], buoys)
+	_sel(r, "laps", "Laps", [[1, "1"], [2, "2"], [3, "3"]], func(): return buoys.call() and cfg.mode != "drill")
 	_sel(r, "courseType", "Course type", [["wl", "Windward-leeward"], ["wlo", "W-L, offset mark"], ["wlg", "W-L, leeward gate"], ["wlog", "W-L, offset + gate"], ["tri", "Triangle"], ["trap_o", "Trapezoid outer"], ["trap_i", "Trapezoid inner"]], shaped)
 	_sel(r, "courseType", "Course type", [["wl", "Windward-leeward"], ["wlg", "W-L, leeward gate"]], func(): return cfg.mode == "match")
 	_sel(r, "teamCourse", "Course type", [["dig_n", "Digital N (finish upwind)"], ["dig_s", "Digital S (finish on the reach)"]], func(): return cfg.mode == "team")
@@ -390,6 +394,7 @@ func _note_text(id: String) -> String:
 				return ("Forecast - " + f2.summary) if f2.valid else "No climate data for this venue: using the sliders."
 			return ""
 		"wxhelp":
+			if int(cfg.get("windPattern", 0)) > 0 and cfg.mode not in ["free", "distance", "drill"]: return "Shift pattern: the wind swings to a set pattern for the whole race (the breeze and fronts are left out); the coach line says when you are lifted or headed only in Drills."
 			if cfg.liveWx:
 				if live.get("ready", false): return "Weather data by Open-Meteo.com (CC BY 4.0), downloaded %s%s. Only the venue's position is sent. The race follows the forecast hour by hour; hills, shores, puffs and shifts are added on the water. Click an hour to start then." % [live.fetched, " - offline copy" if live.cached else ""]
 				return "Weather data by Open-Meteo.com. Only the venue's position is sent."
@@ -400,6 +405,7 @@ func _note_text(id: String) -> String:
 				"free": return "Free sail has no race: explore the lake, the charts and the depths."
 				"match": return "Match racing: you (yellow) against one boat (blue), umpired. Enter at the port end of the line at the 4-minute signal, then fight for control."
 				"trial": return "Time trial: sail the course alone against the clock. Your best run comes back as a ghost."
+				"drill": return "Drills: one lap round a short course with a set pattern of wind shifts and a coach boat to race. The coach line tells you when you are lifted or headed; the results show how much of each leg you sailed on the favoured tack."
 				"season": return game.season_info().note
 				"team": return "Team racing: two teams, umpired; the lowest combined places win."
 			return ""

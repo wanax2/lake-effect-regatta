@@ -329,6 +329,11 @@ Sim::Sim(const SimConfig& c) : cfg(c) {
     Env::applyTimeline(Env::live, idx0, port->lx, port->lz, cfg.mode == "distance" ? 48 : 3, wt);
     cfg.tws = Env::S.tws / KN; cfg.twd = Env::S.twd; cfg.gustiness = Env::S.gustiness; cfg.shiftiness = Env::S.shiftiness;
   }
+  // a set shift pattern replaces the natural shifts (and the breeze and front, which would muddle it)
+  Env::S.pattern = cfg.windPattern; Env::S.patT0 = cfg.seqLen;
+  if (cfg.windPattern > 0) {   // (the random draws only when a pattern is set, so races without one replay exactly as before)
+    Env::S.patPhase = frand() * 2 * PI; Env::S.patSign = frand() < 0.5 ? -1 : 1; Env::S.patShiftT = 300 + frand() * 300; Env::S.seaBreeze = false; Env::S.front = false;
+  }
   { // the race committee lays the course to the wind actually blowing on the course area
     Env::Wind mw = Env::meanWindAt(port->lx, port->lz, cfg.seqLen);
     if (cfg.mode == "buoy" || cfg.mode == "trial" || cfg.mode == "match" || cfg.mode == "team") cfg.twd = mw.twd;

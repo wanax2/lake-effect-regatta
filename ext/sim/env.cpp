@@ -226,6 +226,18 @@ static Mean meanWind(double x, double z, double t) {
   }
   return {spd, dir, gm, sm};
 }
+// The set shift patterns, in degrees (positive = veer, clockwise), the same over the whole course
+double patternShift(double t) {
+  double tau = t - S.patT0, hemi = S.latitude < 0 ? -1 : 1;
+  switch (S.pattern) {
+    case 1: return 10 * std::sin(2 * PI * tau / 180 + S.patPhase);                      // swings of 20 degrees, about three to a beat
+    case 2: return 10 * std::sin(2 * PI * tau / 1500 + S.patPhase);                     // the same swing, but half of it takes a whole beat
+    case 3: return 2.5 * std::sin(2 * PI * tau / 100 + S.patPhase) + hemi * clampd((tau + 180) / 120, 0, 30);   // flickers while it veers about 5 degrees a beat
+    case 4: { double k = clampd((tau - S.patShiftT) / 90, 0, 1); k = k * k * (3 - 2 * k); return 3 * std::sin(2 * PI * tau / 140 + S.patPhase) + S.patSign * 35 * k; }  // steady, then a 35-degree shift in a minute and a half
+    case 5: return S.patSign * 20 * clampd((tau + 60) / 960, 0, 1) + 2 * std::sin(2 * PI * tau / 130 + S.patPhase);   // a steady swing of 20 degrees over the first beat and a bit
+  }
+  return 0;
+}
 Wind meanWindAt(double x, double z, double t) { Mean m = meanWind(x, z, t); return {m.spd, m.dir, 0}; }
 Wind windAt(double x, double z, double t) {
   lastT = t;
@@ -235,6 +247,7 @@ Wind windAt(double x, double z, double t) {
   double phase = N(x / 9000 + 50, z / 9000 + 70) * 2.5;
   double osc = std::sin(2 * PI * t / S.oscPeriod + phase) * S.oscAmp * S.shiftiness * m.shiftMul;
   double dir = m.dir + persist * 7 * S.shiftiness * m.shiftMul + osc + g * S.puffVeer;
+  if (S.pattern > 0) dir = m.dir + patternShift(t) + persist * 2 + g * S.puffVeer;   // the drill's pattern, a touch of noise, the puffs
   double spd = m.spd * std::max(0.35, 1 + 0.1 * persist + 0.65 * g);   // moderate gustiness: about 12% standard deviation, puffs to +40%
   return {std::max(0.3, spd), wrap360(dir), g};
 }
