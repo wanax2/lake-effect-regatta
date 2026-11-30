@@ -469,7 +469,15 @@ void Sim::groundCheck(Boat& b, double dt) {
     b.u = vx * f.x + vz * f.z; b.v = vx * sd.x + vz * sd.z; b.r *= std::max(0.0, 1 - 2 * dt);
     b.x += gx * 0.4 * dt; b.z += gz * 0.4 * dt;
   } else if (b.depth < 0) {
-    b.aground = true; double gx, gz; grad(gx, gz); b.x += gx * 2 * dt; b.z += gz * 2 * dt; b.u *= 0.9; b.v *= 0.9;
+    // on the beach: slide back toward open water. Land reads as a flat -1 m (no gradient to follow) and a thin strip of it
+    // can wall in a pocket of charted water, so the boat is moved toward the deepest water within a few hundred metres
+    // (a Laser sat on the Ithaca flats for 75 minutes, and then shuttled between a pocket and its wall)
+    b.aground = true; double gx = 0, gz = 0, bestD = 0;
+    for (double rr : {40.0, 100.0, 250.0, 600.0}) {
+      for (int k = 0; k < 16; k++) { double h = k * 22.5 * D2R, x = b.x + std::sin(h) * rr, z = b.z - std::cos(h) * rr; double dd = Geo::depthAt(x, z).depth; if (dd > bestD + 0.05) { bestD = dd; gx = std::sin(h); gz = -std::cos(h); } }
+      if (bestD > 3) break;
+    }
+    b.x += gx * 2 * dt; b.z += gz * 2 * dt; b.u *= 0.9; b.v *= 0.9;
   } else b.aground = false;
 }
 void Sim::trackTack(Boat& b) {

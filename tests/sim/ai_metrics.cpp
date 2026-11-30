@@ -30,7 +30,8 @@ int main(int argc, char** argv) {
   printf("%-9s tws  n | cont pen  mt ocs dnf | startDelay late | beatEff runEff | roundT long | tacks irons ground caps | rules\n", "boat");
   for (auto& c : cases) {
     if (only && std::strcmp(only, c.boat)) continue;
-    for (int seed = 0; seed < seeds; seed++) {
+    int seed0 = std::getenv("LFX_SEED0") ? std::atoi(std::getenv("LFX_SEED0")) : 0;
+    for (int seed = seed0; seed < seed0 + seeds; seed++) {
       SimConfig cfg; cfg.port = c.port; cfg.boat = c.boat; cfg.fleet = std::getenv("LFX_SOLO") ? 0 : c.fleet; cfg.tws = c.tws; cfg.twd = 200 + seed * 37; cfg.laps = 2; cfg.courseScale = 0.8; cfg.mode = "buoy";
       cfg.seqLen = boatSpec(c.boat).isDinghy() || boatSpec(c.boat).isCat() ? 120 : 180; cfg.skill = 0.8;
       Sim sim(cfg);
@@ -82,7 +83,8 @@ int main(int argc, char** argv) {
             for (auto& h : hist) if (h.id == b.id && h.t > sim.raceClock() - 14) printf("     t%6.1f %-6s hdg%4.0f want%4.0f u%4.1f twa%5.0f %s\n", h.t, h.mode.c_str(), h.hdg, std::fmod(h.wantHdg + 720, 360), h.u, h.twa, h.reason.c_str());
           }
           if (std::getenv("LFX_IRONS") && b.u < 0.3 && std::fabs(b.awa) < 35 * D2R && std::fmod(sim.t, 5.0) < dt) printf("   irons rc %5.0f id %d leg %d u %.2f twa %5.0f awa %5.0f tws %.1f rud %5.1f main %.2f want %4.0f hdg %4.0f mode %s | %s\n", sim.raceClock(), b.id, R.leg, b.u, b.twa() * R2D, b.awa * R2D, b.twsW / KN, b.rudder * R2D, b.mainSheet, std::fmod(b.ai->wantHdg * R2D + 720, 360), b.hdgDeg(), b.ai->mode.c_str(), b.ai->reason.c_str());
-          if (b.aground) k.groundT += dt;
+          if (b.aground) { if (std::getenv("LFX_GROUND") && std::fmod(k.groundT, 120.0) < dt) { { const Leg& lg = sim.course->legs[std::min(b.race.leg, (int)sim.course->legs.size() - 1)]; const Mark& mm = sim.course->marks[std::max(0, lg.mark)]; printf("   mark %s %s at %.0f,%.0f depth %.1f  twd %.0f\n", lg.type.c_str(), mm.id.c_str(), mm.x, mm.z, Geo::depthAt(mm.x, mm.z).depth, sim.cfg.twd); }
+            printf("   aground %s t %.0f leg %d at %.0f,%.0f depth %.1f u %.2f hdg %.0f twa %.0f mode %s | %s\n", b.sailNo.c_str(), sim.t, b.race.leg, b.x, b.z, b.depth, b.u, b.hdgDeg(), b.twa() * R2D, b.ai ? b.ai->mode.c_str() : "-", b.ai ? b.ai->reason.c_str() : ""); } k.groundT += dt; }
           {  // integrated VMG efficiency against the polar at the local wind (beats and runs only, outside the mark zones)
             const Leg& lg = sim.course->legs[std::min(R.leg, (int)sim.course->legs.size() - 1)];
             V2 tg = lg.type == "finish" ? (lg.a + lg.b) * 0.5 : V2{sim.course->marks[lg.mark].x, sim.course->marks[lg.mark].z};
