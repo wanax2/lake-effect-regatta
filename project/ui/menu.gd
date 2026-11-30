@@ -8,6 +8,7 @@ const Chart: = preload("res://ui/chart.gd")
 const Picker: = preload("res://ui/picker.gd")
 signal start_requested
 signal help_requested
+signal school_requested
 signal quit_requested
 signal settings_changed
 signal cfg_changing(key: String)
@@ -169,10 +170,11 @@ func _left(hb: HBoxContainer) -> void :
 	card_lines = T.label("", 13, T.DIM);cv.add_child(card_lines)
 	card_rating = T.label("", 13, T.ACC, true);cv.add_child(card_rating)
 	var bh: = HBoxContainer.new();bh.add_theme_constant_override("separation", 10);v.add_child(bh)
-	go_btn = Button.new();go_btn.text = "Set sail";go_btn.custom_minimum_size = Vector2(210, 54);go_btn.add_theme_font_size_override("font_size", 20);T.primary(go_btn)
+	go_btn = Button.new();go_btn.text = "Set sail";go_btn.custom_minimum_size = Vector2(170, 54);go_btn.add_theme_font_size_override("font_size", 20);T.primary(go_btn)
 	go_btn.pressed.connect( func(): start_requested.emit());bh.add_child(go_btn)
-	var cb: = Button.new();cb.text = "Controls";cb.custom_minimum_size = Vector2(140, 54);cb.pressed.connect( func(): help_requested.emit());bh.add_child(cb)
-	var qb: = Button.new();qb.text = "Quit";qb.custom_minimum_size = Vector2(110, 54);qb.pressed.connect( func(): quit_requested.emit());bh.add_child(qb)
+	var sb: = Button.new();sb.text = "Sailing school";sb.custom_minimum_size = Vector2(160, 54);sb.tooltip_text = "Lessons on how a race works, the right-of-way rules and tactics";sb.pressed.connect( func(): school_requested.emit());bh.add_child(sb)
+	var cb: = Button.new();cb.text = "Controls";cb.custom_minimum_size = Vector2(120, 54);cb.pressed.connect( func(): help_requested.emit());bh.add_child(cb)
+	var qb: = Button.new();qb.text = "Quit";qb.custom_minimum_size = Vector2(90, 54);qb.pressed.connect( func(): quit_requested.emit());bh.add_child(qb)
 	v.add_child(T.label("Enter to start  -  F1 controls  -  F11 full screen  -  gamepad: D-pad and A", 12, T.DIM))
 
 

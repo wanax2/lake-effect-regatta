@@ -690,7 +690,7 @@ std::pair<Boat*, std::string> Sim::whoKeepsClear(Boat* A, Boat* B) {
   if (RA.penalty > 0 && !(RB.penalty > 0)) return {A, "Rule 21 - taking a penalty"};
   if (RB.penalty > 0 && !(RA.penalty > 0)) return {B, "Rule 21 - taking a penalty"};
   // a boat that hasn't started (or is returning after OCS) keeps clear of boats that have, after the gun
-  if (course && raceClock() > 0 && RA.started != RB.started) return RA.started ? std::make_pair(B, std::string("Rule 22 - returning to start")) : std::make_pair(A, std::string("Rule 22 - returning to start"));
+  if (course && raceClock() > 0 && RA.started != RB.started) return RA.started ? std::make_pair(B, std::string("Rule 21 - returning to start")) : std::make_pair(A, std::string("Rule 21 - returning to start"));
   auto astern = [](Boat* X, Boat* Y) { V2 f = Y->fwd(); V2 sternY{Y->x - f.x * Y->spec->loa / 2, Y->z - f.z * Y->spec->loa / 2}; V2 fx = X->fwd(); V2 bowX{X->x + fx.x * X->spec->loa / 2, X->z + fx.z * X->spec->loa / 2}; return (bowX.x - sternY.x) * f.x + (bowX.z - sternY.z) * f.z < 0; };
   // rule 18 mark-room: in the zone, the inside overlapped boat (or the boat clear ahead) is given room,
   // except between boats on opposite tacks on a beat to windward
@@ -787,7 +787,19 @@ void Sim::penalize(Boat& b, const std::string& rule, Boat* other, int turns) {
   if (std::getenv("LFX_FOUL")) std::printf("    FOUL rc %6.1f %d(%s u%.1f twa%4.0f leg%d) %s vs %d(%s u%.1f twa%4.0f)\n", raceClock(), b.id, b.ai ? b.ai->mode.c_str() : "-", b.u, b.twa() * R2D, b.race.leg, rule.c_str(), other ? other->id : -1, other && other->ai ? other->ai->mode.c_str() : "-", other ? other->u : 0, other ? other->twa() * R2D : 0);
   R.penalty = std::min(std::max(R.penalty, 0.0) + n, n * 2.0); R.penaltyStart = b.headingTurn; R.penaltyT = t; R.penaltyRule = rule;
   std::string shortRule = rule.substr(rule.find(" - ") == std::string::npos ? 0 : rule.find(" - ") + 3);
-  if (b.isPlayer) { msg("Penalty: " + rule + ". Sail clear and do " + (R.penalty == 1 ? std::string("one turn") : std::to_string((int)R.penalty) + " turns") + ".", "penalty"); events.push_back({"whistle"}); }
+  if (b.isPlayer) {
+    msg("Penalty: " + rule + ". Sail clear and do " + (R.penalty == 1 ? std::string("one turn") : std::to_string((int)R.penalty) + " turns") + ".", "penalty"); events.push_back({"whistle"});
+    // why, in plain words (the sailing school teaches the same sentences)
+    static const std::pair<const char*, const char*> WHY[] = {
+      {"Rule 10", "you were on port tack (wind over your left side), and port keeps clear of starboard"},
+      {"Rule 11", "you were the windward boat - the one nearer the wind - and windward keeps clear of leeward"},
+      {"Rule 12", "you were behind on the same tack, and the boat astern keeps clear of the boat ahead"},
+      {"Rule 13", "you were still tacking, and a tacking boat keeps clear until it is sailing again"},
+      {"Rule 18", "at the mark the other boat was entitled to room: it was inside you, or ahead, at the three-length zone"},
+      {"Rule 21", "a boat doing penalty turns or going back to start keeps clear of the others"},
+      {"Rule 31", "you touched a mark"}};
+    for (auto& w : WHY) if (rule.rfind(w.first, 0) == 0) { msg(std::string("Why: ") + w.second + ".", "tip"); break; }
+  }
   else if (other && other->isPlayer) msg(b.sailNo + " fouled you (" + shortRule + ") and must do turns.");
   else msg(b.sailNo + ": " + shortRule + " penalty");
 }

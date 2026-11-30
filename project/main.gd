@@ -13,6 +13,7 @@ const Menu: = preload("res://ui/menu.gd")
 const Hud: = preload("res://ui/hud.gd")
 const Chart: = preload("res://ui/chart.gd")
 const Overlays: = preload("res://ui/overlays.gd")
+const School: = preload("res://ui/school.gd")
 const PerfOverlay: = preload("res://ui/perf.gd")
 const Sound: = preload("res://audio/sound.gd")
 const View: = preload("res://view.gd")
@@ -63,6 +64,8 @@ var gust_view: = false
 var big_map: = false
 var reviewing: = false
 var hud_drag: = {}
+var school: Control
+var school_lesson: = ""   # the lesson a drill was started from: the school reopens there afterwards
 var review_vis: = true
 var view_drag: = false
 var finish_wall: = -1.0
@@ -78,7 +81,7 @@ var aq_hold: = 0.0
 
 
 
-var opt: = {"shot": "", "screen": "", "tab": "", "frames": 40, "warm": 0.0, "set": "", "cam": "", "gfx": -1, "hud": "", "wx": "", "kite": "", "backdrop": "", "view": "", "orbit": "", "perf": "", "run": 0.0, "gust": "", "tcam": "", "pick": "", "find": "", "rvt": -1e9, "click": ""}
+var opt: = {"shot": "", "screen": "", "tab": "", "frames": 40, "warm": 0.0, "set": "", "cam": "", "gfx": -1, "hud": "", "wx": "", "kite": "", "backdrop": "", "view": "", "orbit": "", "perf": "", "run": 0.0, "gust": "", "tcam": "", "pick": "", "find": "", "rvt": -1e9, "click": "", "lesson": "", "answer": -1}
 var frame: = 0
 
 func _ready() -> void :
@@ -101,6 +104,9 @@ func _ready() -> void :
 	hud = Hud.new();hud.visible = false;root.add_child(hud)
 	chart = Chart.new();chart.visible = false;chart.enlarge_requested.connect( func(): _set_big_map(true));chart.review_closed.connect( func(): _review(false));root.add_child(chart)
 	overlays = Overlays.new();root.add_child(overlays);overlays.action.connect(_overlay_action);overlays.bindings_changed.connect(_save_settings)
+	school = School.new();root.add_child(school)
+	school.start_drill.connect(_school_drill);school.progress_changed.connect( func(): settings["school"] = school.progress;_save_settings())
+	school.closed.connect( func(): menu.go_btn.grab_focus.call_deferred())
 	perf = PerfOverlay.new();root.add_child(perf)
 	sound = Sound.new();add_child(sound)
 	Controls.apply({})
@@ -123,6 +129,7 @@ func _boot() -> void :
 	var js = JSON.parse_string(game.get_extra())
 	if js is Dictionary:
 		for k in js: settings[k] = js[k]
+		if settings.get("school") is Dictionary: school.progress = settings.school
 		if int(js.get("rev", 0)) < SETTINGS_REV:
 			settings["rev"] = SETTINGS_REV
 			if Menu.PRESETS.has(int(settings.preset)):
@@ -135,7 +142,7 @@ func _boot() -> void :
 	menu = Menu.new();ui.get_child(0).add_child(menu);ui.get_child(0).move_child(menu, 1)
 	menu.setup(game, settings)
 	menu.cfg_changing.connect(_menu_cfg_changing)
-	menu.start_requested.connect(_start_pressed);menu.help_requested.connect( func(): _help(true));menu.quit_requested.connect( func(): get_tree().quit());menu.settings_changed.connect(_apply_settings.bind(true))
+	menu.school_requested.connect( func(): school.open());menu.start_requested.connect( func(): school_lesson = "";_start_pressed());menu.help_requested.connect( func(): _help(true));menu.quit_requested.connect( func(): get_tree().quit());menu.settings_changed.connect(_apply_settings.bind(true))
 	if String(r.msg) != "": menu.warn.text = r.msg
 	if opt.set != "":
 		var d: = {}
@@ -152,6 +159,12 @@ func _boot() -> void :
 	if opt.find != "": menu.picker.search.text = opt.find;menu.picker._fill()
 	if opt.screen in ["play", "chart", "pause", "results", "review", "help_race"]: _start_pressed()
 	elif opt.screen == "help": _help(true)
+	elif opt.screen == "school":
+		school.open(String(opt.lesson))
+		if int(opt.answer) == -2: _school_drill("headers", "shifts")   # --answer=-2: start the shifts lesson's drill as its button would
+		if int(opt.answer) >= 0:   # --answer=N: open the questions and press option N
+			school.asking = true;school._show_action();await get_tree().process_frame;await get_tree().process_frame
+			if school.act.get_child_count() > 1 + int(opt.answer): (school.act.get_child(1 + int(opt.answer)) as Button).pressed.emit()
 
 
 func _save_settings() -> void :
@@ -204,6 +217,7 @@ func _to_menu() -> void :
 	st = St.MENU;help_open = false;overlays.close();hud.visible = false;chart.visible = false;backdrop.visible = true;menu.visible = true;menu.refresh()
 	menu.go_btn.grab_focus.call_deferred()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if school_lesson != "": school.open(school_lesson);school_lesson = ""
 
 func _start_pressed() -> void :
 	if st != St.MENU and st != St.RESULTS and st != St.PAUSED: return
@@ -243,6 +257,12 @@ func _pause(on: bool) -> void :
 
 func _show_results() -> void :
 	results_shown = true;st = St.RESULTS;overlays.show_results(game.results())
+	if school_lesson != "" and hud_data.get("finished", false): school.mark_done(school_lesson)
+
+# A lesson's drill: the menu is set to that drill and the race starts; the school comes back when it is over
+func _school_drill(id: String, lesson: String) -> void :
+	game.set_cfg({"mode": "drill", "drill": id});menu.refresh()
+	school_lesson = lesson;school.visible = false;_start_pressed()
 
 func _overlay_action(a: String) -> void :
 	match a:
@@ -369,6 +389,9 @@ func _unhandled_input(ev: InputEvent) -> void :
 		return
 	match st:
 		St.MENU:
+			if school.visible:
+				if cancel: school.close()
+				return
 			if ev.is_action_pressed("help"): _help(true)
 			return
 		St.PAUSED:
