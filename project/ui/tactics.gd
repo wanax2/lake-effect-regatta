@@ -149,12 +149,14 @@ func _draw() -> void :
 	# who keeps clear, between you and the boats close to you
 	if not me.is_empty():
 		var prs: Array = d.pairs;prs.sort_custom( func(a, b): return float(a.dist) < float(b.dist))
+		var pn: = 0
 		for pr in prs.slice(0, 2):
 			var o: Dictionary = boats[int(pr.i)]; var a: = _p(me.x, me.z); var b: = _p(o.x, o.z); var mine: bool = pr.mine
 			var col: = Color("d0262b") if mine else Color("1f9d4c")
 			draw_line(a, b, Color(col, 0.8), 2.0, true)
 			var rule: String = String(pr.rule); var cut: = rule.find(" - ")
-			_txt((a + b) / 2 + Vector2(0, -46), ("Keep clear: " if mine else "Your right of way: ") + (rule.substr(cut + 3) if cut >= 0 else rule) + ("  (%s)" % rule.substr(0, cut) if cut >= 0 else ""), 13, Color.WHITE, 1, true, true)
+			pn += 1
+			_txt(Vector2(a.x, minf(a.y, b.y) - 30.0 - pn * 24.0), ("Keep clear: " if mine else "Your right of way: ") + (rule.substr(cut + 3) if cut >= 0 else rule) + ("  (%s)" % rule.substr(0, cut) if cut >= 0 else ""), 13, Color.WHITE, 1, true, true)
 	placed = []
 	if not me.is_empty(): placed.append(_p(me.x, me.z) - Vector2(0, maxf(float(me.loa) * sc, 22.0) * 0.5 + 12))
 	for i in boats.size():
