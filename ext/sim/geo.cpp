@@ -14,6 +14,7 @@ namespace lfx {
 
 static Rng gRng(12345);
 double frand() { return gRng.next(); }
+void frandSeed(unsigned s) { gRng = Rng(s); }
 std::string readFile(const std::string& path) {
   std::ifstream f(path, std::ios::binary);
   if (!f) throw std::runtime_error("cannot open " + path);

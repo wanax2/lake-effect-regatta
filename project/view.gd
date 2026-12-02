@@ -28,6 +28,15 @@ var _ghost_tried: = false
 var _lay: MeshInstance3D
 var _lay_mesh: ImmediateMesh
 var _frame: = 0
+# The stage: a bare scene for the tilted tactics view - the chart laid flat, one light, a plain sky. The boats and
+# marks are the real ones. With `minimal` the world (terrain, water, sky, towns) is never built at all.
+var minimal: = false
+var stage: Node3D
+var stage_on: = false
+var _st_plane: MeshInstance3D
+var _st_mat: ShaderMaterial
+var _st_env: Environment
+const STAGE_SEA: = Color(0.23, 0.50, 0.68)
 
 
 func build(sim_: Object, game_: Object, opts: Dictionary = {}) -> bool:
@@ -35,8 +44,10 @@ func build(sim_: Object, game_: Object, opts: Dictionary = {}) -> bool:
 	origin = sim.origin()
 	var t0: = Time.get_ticks_msec(); var tl: = OS.get_environment("LFX_TIME") != ""
 	var g: Dictionary = opts.get("gfx", {})
-	world = World.new();world.name = "World";add_child(world)
-	if not world.setup(sim, {"quality": world_quality(g)}):
+	minimal = bool(opts.get("minimal", false))
+	if not minimal: world = World.new();world.name = "World";add_child(world)
+	if world == null: pass
+	elif not world.setup(sim, {"quality": world_quality(g)}):
 		world.queue_free();world = null
 	else:
 		world.lightning.connect( func(d, _serial): lightning.emit(d))
@@ -53,7 +64,7 @@ func build(sim_: Object, game_: Object, opts: Dictionary = {}) -> bool:
 		if world:
 			for b in world.berths():
 				if world.ground_height(b.pos) < -0.5: berths.append(b)
-		ro.setup(fleet.api, {"berths": berths, "moored": world == null or berths.size() > 0})
+		ro.setup(fleet.api, {"berths": berths, "moored": not minimal and (world == null or berths.size() > 0)})
 	if tl: print("TIME fleet+ro ", Time.get_ticks_msec() - t0);t0 = Time.get_ticks_msec()
 	apply_settings(g)
 	if tl: print("TIME settings ", Time.get_ticks_msec() - t0);t0 = Time.get_ticks_msec()
@@ -69,7 +80,33 @@ func build(sim_: Object, game_: Object, opts: Dictionary = {}) -> bool:
 				"noglow": world.sky.env.glow_enabled = false
 	if world and bool(opts.get("prime", false)): world.prime(Vector3.ZERO, int(opts.get("prime_ms", 20000)))
 	if tl: print("TIME prime ", Time.get_ticks_msec() - t0)
-	return world != null and fleet != null
+	_build_stage()
+	return (world != null or minimal) and fleet != null
+
+func _build_stage() -> void :
+	stage = Node3D.new();stage.name = "Stage";stage.visible = false;add_child(stage)
+	var sea: = MeshInstance3D.new(); var sm: = PlaneMesh.new();sm.size = Vector2(160000, 160000);sea.mesh = sm;sea.position.y = -0.3
+	var sea_mat: = StandardMaterial3D.new();sea_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED;sea_mat.albedo_color = STAGE_SEA;sea.material_override = sea_mat;stage.add_child(sea)
+	_st_plane = MeshInstance3D.new(); var pm: = PlaneMesh.new();pm.size = Vector2(1, 1);_st_plane.mesh = pm;_st_plane.visible = false
+	_st_mat = ShaderMaterial.new();_st_mat.shader = load("res://shaders/stage_chart.gdshader");_st_plane.material_override = _st_mat;stage.add_child(_st_plane)
+	var sun: = DirectionalLight3D.new();sun.rotation = Vector3(deg_to_rad(-58.0), deg_to_rad(35.0), 0.0);sun.light_energy = 1.25;sun.shadow_enabled = false;stage.add_child(sun)
+	_st_env = Environment.new();_st_env.background_mode = Environment.BG_COLOR;_st_env.background_color = Color(0.62, 0.78, 0.88)
+	_st_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR;_st_env.ambient_light_color = Color(0.86, 0.9, 0.95);_st_env.ambient_light_energy = 0.75
+
+# The stage on: the world (if there is one) is hidden and the camera gets the stage's plain sky
+func set_stage(on: bool, cam: Camera3D) -> void :
+	if stage == null or on == stage_on: return
+	stage_on = on;stage.visible = on
+	if world: world.visible = not on
+	if _lay: _lay.visible = _lay.visible and not on
+	if _ghost: _ghost.visible = _ghost.visible and not on
+	cam.environment = _st_env if on else null
+
+# the chart picture to lay on the stage: its centre in world metres and the metres it spans
+func stage_chart(tex: Texture2D, centre: Vector2, span: float) -> void :
+	if _st_plane == null or tex == null: return
+	_st_plane.visible = true;_st_plane.position = Vector3(centre.x - origin.x, 0.0, centre.y - origin.y);_st_plane.scale = Vector3(span, 1.0, span)
+	_st_mat.set_shader_parameter("chart", tex)
 
 
 
@@ -115,9 +152,9 @@ func update(dt: float, cam: Camera3D) -> void :
 	var t1: = Time.get_ticks_usec()
 	if ro: ro.update(dt, cp)
 	var t2: = Time.get_ticks_usec()
-	if world: world.update(cam, dt)
+	if world and not stage_on: world.update(cam, dt)
 	var t3: = Time.get_ticks_usec()
-	if race and game:
+	if race and game and not stage_on:
 		var cr: Dictionary = game.chart_race(3000.0)
 		_update_ghost(cr);_update_laylines(cr, cp)
 	var t4: = Time.get_ticks_usec()

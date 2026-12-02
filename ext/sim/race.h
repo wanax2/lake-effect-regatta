@@ -39,6 +39,8 @@ struct SimConfig {
   int teamSize = 3;                       // team racing: 2 or 3 boats a side
   bool protests = true;                   // fleet racing: fouls are settled by protests and a hearing (false: on-the-spot penalties, as with umpires)
   bool shorten = true, courseChanges = true;   // the committee may shorten (S flag) or move the windward mark (C flag)
+  std::string situation;                  // a set rules situation (Sim::placeSituation): boats start under way, already racing
+  bool aiShifts = true;                   // the AI boats tack on headers and gybe on lifts (false: they sail to the laylines, as before alpha 22)
   int windPattern = 0;                    // a set shift pattern (Env::Conditions::pattern); 0 = natural shifts
 };
 double handicapFactor(const BoatSpec& s);  // corrected = elapsed * factor (PHRF time-on-time, or 100/D-PN)
@@ -86,9 +88,14 @@ class AIController {
   double startEta = 0, startTimeLeft = 0;    // pre-start timing (coach)
   double skill;
   bool dry = false;                          // true: plan only (player boat with assists)
+  // a set piece (rules situations): hold a wind angle and/or a speed for a while instead of racing the course
+  struct Script { bool on = false, avoid = true; double until = 0, twa = 0, speed = 0, dodge = 0; } script;   // twa: degrees off the wind (0: the best upwind angle); speed: fraction of full speed (0: all of it); dodge: the most she has had to turn off her course to miss someone
+  bool playShifts = true;                    // tack on headers / gybe on lifts (off: sail to the laylines only)
  private:
   Boat* b; Sim* sim;
   double react, thinkT = 0, twdS = 0, twsS = 0, meanTwd = 0, trimErr = 0, angleNoise = 0, noiseT = 0;
+  double hdrT = 0, hdrLast = 0, devPosT = -1e9, devNegT = -1e9;   // how long the present header has lasted; when the wind was last right / left of its mean
+  int turnTo = 0; double turnT = -100; std::string turnWhy;   // a tack/gybe decided on and not yet made
   double lastManeuver = -100, noTackUntil = 0, maneuverT0 = 0, recoverUntil = 0, leeAvg = 3, kiteChangeT = -100;
   int turnDir = 0, fromSide = 0, maneuverKind = 0;  // 1 tack, 2 gybe, 3 big turn
   int layLeg = -1; double layExtra = 0, layFailT = -1e9;   // windward-mark approach: extra layline angle learned from failed fetches on this leg
@@ -161,6 +168,7 @@ class Sim {
   std::pair<Boat*, std::string> whoKeepsClear(Boat* A, Boat* B);
  private:
   void placeBoats();
+  void placeSituation();
   void updateEnv(Boat& b, double dt, bool force);
   void groundCheck(Boat& b, double dt);
   void trackTack(Boat& b);

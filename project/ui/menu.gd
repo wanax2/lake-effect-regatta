@@ -38,7 +38,9 @@ var live_t: = 0.0
 var live: = {}
 var boat_ids: Array = []
 
-const DRILLS: = [["headers", "Tack on the headers"], ["slow", "Play the slow swing"], ["persistent", "Sail into the new wind"], ["seabreeze", "Sea breeze: go right"], ["front", "The front"], ["gybe", "Gybe on the lifts"], ["start", "Hit the line at the gun"]]
+const DRILLS: = [["headers", "Tack on the headers"], ["slow", "Play the slow swing"], ["persistent", "Sail into the new wind"], ["seabreeze", "Sea breeze: go right"], ["front", "The front"], ["gybe", "Gybe on the lifts"], ["start", "Hit the line at the gun"],
+	["sit_port", "Rules: port meets starboard"], ["sit_stbd", "Rules: you are on starboard"], ["sit_windward", "Rules: you are to windward"], ["sit_leeward", "Rules: you are to leeward"],
+	["sit_astern", "Rules: catching a boat"], ["sit_portlay", "Rules: port at the windward mark"], ["sit_markin", "Rules: inside at the mark"], ["sit_markout", "Rules: outside at the mark"]]
 const PATTERNS: = [[0, "Natural"], [1, "Oscillating, fast"], [2, "Oscillating, slow"], [3, "Sea breeze, veering"], [4, "A front: one big shift"], [5, "Persistent shift"]]
 const MODES: = [["buoy", "Buoy"], ["season", "Season"], ["distance", "Distance"], ["trial", "Time trial"], ["drill", "Drills"], ["free", "Free sail"], ["match", "Match"], ["team", "Team"]]
 const GROUPS: = [["dinghy", "Dinghies"], ["keelboat", "Keelboats"], ["bigboat", "Big boats"], ["offshore", "Offshore"], ["multihull", "Multihull"]]
@@ -217,7 +219,7 @@ func _right(hb: HBoxContainer) -> void :
 	var buoys: = func(): return cfg.mode != "free" and cfg.mode != "distance"
 	var shaped: = func(): return cfg.mode in ["buoy", "season"]
 	_note(r, "racehelp", T.DIM)
-	_sel(r, "s:view2d", "View", [[false, "3D"], [true, "Tactics (top-down 2D)"]])
+	_sel(r, "s:view2d", "View", [[false, "3D"], [true, "Tactics (top-down, tilts to 3D)"]])
 	_sel(r, "drill", "Drill", DRILLS, func(): return cfg.mode == "drill")
 	_sel(r, "teamSize", "Teams", [[2, "2 v 2"], [3, "3 v 3"], [4, "4 v 4"]], func(): return cfg.mode == "team")
 	_slider(r, "fleet", "Fleet", 1, 14, 1, func(x): return "%d boats" % int(x), fleet)
@@ -231,6 +233,7 @@ func _right(hb: HBoxContainer) -> void :
 	_check(r, "rules", "Racing rules and penalties", racing)
 	_check(r, "twoTurns", "Two-turns penalty", func(): return cfg.mode in ["buoy", "season", "distance", "trial"] and not cfg.scp)
 	_check(r, "protests", "Protests and a hearing", fleet)
+	_check(r, "aiShifts", "AI boats play the wind shifts", func(): return cfg.mode not in ["free", "trial", "drill"])
 	_check(r, "scp", "Scoring penalties instead of turns", fleet)
 	_check(r, "mixed", "Mixed fleet on handicap (PHRF / Portsmouth)", fleet)
 	_sel(r, "crewMode", "Crew", [[0, "Full crew"], [1, "Double-handed"], [2, "Solo"]], func(): return _boat().crewed)

@@ -84,7 +84,7 @@ var aq_hold: = 0.0
 
 
 
-var opt: = {"shot": "", "screen": "", "tab": "", "frames": 40, "warm": 0.0, "set": "", "cam": "", "gfx": -1, "hud": "", "wx": "", "kite": "", "backdrop": "", "view": "", "orbit": "", "perf": "", "run": 0.0, "gust": "", "tcam": "", "pick": "", "find": "", "rvt": -1e9, "click": "", "lesson": "", "answer": -1, "v2d": ""}
+var opt: = {"shot": "", "screen": "", "tab": "", "frames": 40, "warm": 0.0, "set": "", "cam": "", "gfx": -1, "hud": "", "wx": "", "kite": "", "backdrop": "", "view": "", "orbit": "", "perf": "", "run": 0.0, "gust": "", "tcam": "", "pick": "", "find": "", "rvt": -1e9, "click": "", "lesson": "", "answer": -1, "v2d": "", "tilt": ""}
 var frame: = 0
 
 func _ready() -> void :
@@ -241,6 +241,7 @@ func _begin_race() -> bool:
 	if tac_on:
 		tactics.reset(float(game.chart_race(1000.0).get("length", 0.0)), game.get_cfg().mode == "distance")
 		var gc: Dictionary = game.get_cfg()
+		if String(gc.mode) == "drill" and String(gc.drill).begins_with("sit_"): tactics.span = 170.0   # a rules situation: two boats a few lengths apart
 		if not gc.aiSteer and not gc.aiWatch and not gc.aiTactics: game.toast_msg("Tactics view. Tip: Helpers > 'AI steers to the best angles' sails the boat for you, so you only call the tacks", "tip")
 	else: _view_build()
 	cam_yaw = 0.0;cam_pitch = 0.25;cam_dist = 1.0;look_yaw = 0.0;look_pitch = -0.05;cam_init = false;cam.h_offset = 0.0;cam.v_offset = 0.0
@@ -350,7 +351,8 @@ func _frame(dt: float) -> void :
 	var p1: = Time.get_ticks_usec()
 	var cr: Dictionary = game.chart_race(maxf(chart.span, tactics.span * 3.0) if tac_on else chart.span)
 	chart.show_lay = show_lay;chart.tick(cr)
-	if tac_on: tactics.top_inset = 86.0 * hud.K;tactics.tick(cr)
+	if tac_on:
+		tactics.top_inset = 86.0 * hud.K;tactics.step_tilt(dt);_tilt_stage(dt);tactics.tick(cr)
 	var p2: = Time.get_ticks_usec()
 	_update_camera(dt)
 	_view_update(dt)
@@ -370,6 +372,12 @@ func _read_controls(dt: float) -> void :
 	if absf(lx) > 0.05: steer += lx
 	if Input.is_action_pressed("fine"): steer *= 0.35
 	var sheet: = Input.get_axis("sheet_in", "sheet_out"); var jib: = Input.get_axis("jib_in", "jib_out")
+	if tac_on:   # the tactics view: Ctrl + arrows (or Page Up / Page Down) tilt and turn the view instead of steering
+		var ctrl: = Input.is_key_pressed(KEY_CTRL)
+		var tv: = (1.0 if Input.is_key_pressed(KEY_PAGEUP) or (ctrl and Input.is_key_pressed(KEY_UP)) else 0.0) - (1.0 if Input.is_key_pressed(KEY_PAGEDOWN) or (ctrl and Input.is_key_pressed(KEY_DOWN)) else 0.0)
+		var tu: = (1.0 if ctrl and Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if ctrl and Input.is_key_pressed(KEY_LEFT) else 0.0)
+		if tv != 0.0 or tu != 0.0: tactics.tilt_by(tv * dt * 0.9, tu * dt * 1.2)
+		if ctrl and (Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_RIGHT)): steer = 0.0;sheet = 0.0
 	var tr: = Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT) - Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT)
 	if absf(tr) >= 0.08:
 		if back: jib += tr
@@ -455,7 +463,8 @@ func _unhandled_input(ev: InputEvent) -> void :
 		if hud.visible and not view_drag:
 			var over: bool = not hud.hit_at(hud.make_canvas_position_local(ev.position)).is_empty()
 			Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if over else Input.CURSOR_ARROW)
-		if view_drag and tac_on: tactics.pan_px(ev.relative)
+		if view_drag and tac_on and (ev.button_mask & MOUSE_BUTTON_MASK_RIGHT): tactics.tilt_by( - ev.relative.y * 0.006, ev.relative.x * 0.006)
+		elif view_drag and tac_on: tactics.pan_px(ev.relative)
 		elif view_drag:
 			if cam_mode == Cam.HELM: look_yaw -= ev.relative.x * 0.004;look_pitch = clampf(look_pitch - ev.relative.y * 0.003, -0.9, 0.9)
 			else: cam_yaw -= ev.relative.x * 0.005;cam_pitch = clampf(cam_pitch + ev.relative.y * 0.004, 0.03, 1.45)
@@ -464,6 +473,7 @@ func _unhandled_input(ev: InputEvent) -> void :
 	if cancel: _pause(true)
 	elif ev.is_action_pressed("help"): _help(true)
 	elif ev is InputEventKey and ev.pressed and ev.keycode == KEY_F2: _toggle_tactics()
+	elif tac_on and ev is InputEventKey and ev.pressed and ev.keycode == KEY_HOME: tactics.flat()
 	elif tac_on and ev.is_action_pressed("camera"): tactics.wind_up = not tactics.wind_up
 	elif tac_on and ev.is_action_pressed("chart_follow") and not big_map: tactics.follow = true
 	elif ev.is_action_pressed("camera"): cam_mode = (cam_mode + 1) % 3
@@ -496,6 +506,9 @@ func _toggle_gust() -> void :
 func _update_camera(dt: float) -> void :
 	var c: Dictionary = game.camera_info()
 	if c.is_empty(): return
+	if tac_on and tactics.in3d():
+		cam.global_transform = tactics.camera_xform();cam.fov = tactics.FOV;cam.h_offset = 0.0;cam.v_offset = 0.0;cam_init = false
+		return
 	var pos: Vector3 = c.pos; var psi: float = c.psi; var loa: float = c.loa
 	if cam_mode == Cam.HELM:
 		var side: float = c.side
@@ -551,6 +564,22 @@ func _view_build() -> void :
 	view.build(sim, game, {"race": true, "gfx": _gfx(), "prime": true, "weather": opt.wx})
 	if opt.kite == "true" and view.fleet: view.fleet.api.set_kite(view.fleet.player, true, true)
 
+# The tactics view tilted: a bare 3D scene (the chart laid flat, the real boats and marks) under the 2D drawing.
+# It is built the first time the view is tilted; a race started in 3D already has its boats and uses those.
+func _tilt_stage(dt: float) -> void :
+	if tactics.tilt <= 0.004 and tactics.tilt_to <= 0.0:
+		if view and view.stage_on: view.set_stage(false, cam);view.visible = false
+		return
+	if view == null:
+		view = View.new();add_child(view)
+		view.build(sim, game, {"race": false, "gfx": _gfx(), "minimal": true})
+	if view.fleet == null: tactics.flat();return
+	view.visible = true;view.set_stage(true, cam)
+	tactics.cam3 = cam;tactics.origin = view.origin
+	if tactics.tex != null: view.stage_chart(tactics.tex, tactics.tex_c, tactics.tex_span)
+	cam.global_transform = tactics.camera_xform();cam.fov = tactics.FOV
+	view.helm_view = false;view.update(dt, cam)
+
 func _view_update(dt: float) -> void :
 	if view and not tac_on: view.helm_view = cam_mode == Cam.HELM;view.update(dt, cam)
 
@@ -558,7 +587,10 @@ func _view_update(dt: float) -> void :
 func _toggle_tactics() -> void :
 	tac_on = not tac_on;tactics.visible = tac_on
 	if tac_on: tactics.reset(float(game.chart_race(1000.0).get("length", 0.0)), game.get_cfg().mode == "distance")
-	elif view == null: _view_build();cam_init = false
+	else:
+		if view and view.minimal: cam.environment = null;view.clear();view.free();view = null   # only the boats were built: now the whole world is wanted
+		if view == null: _view_build()
+		view.set_stage(false, cam);cam_init = false
 	if view: view.visible = not tac_on
 	chart.visible = hud.visible and (not tac_on or big_map)
 
@@ -568,7 +600,7 @@ func _view_settings() -> void :
 
 func _view_clear() -> void :
 	if tactics: tactics.visible = false
-	if view: view.clear();view.free();view = null
+	if view: cam.environment = null;view.clear();view.free();view = null
 
 
 
@@ -711,6 +743,10 @@ func _shots() -> void :
 				if float(opt.rvt) > -1e8: chart.review_t = float(opt.rvt);chart.scrub.set_value_no_signal(chart.review_t);chart._bar_text()
 		if opt.gust == "true" and sim: _toggle_gust()
 		if opt.v2d in ["toggle", "back"]: _toggle_tactics()   # --v2d=true tactics view; toggle: 3D then F2; back: tactics then F2
+		if String(opt.tilt) != "" and tac_on:   # --tilt=degrees[:turn degrees[:metres across]]  the tactics view tilted
+			var tq: = String(opt.tilt).split_floats(":")
+			tactics.tilt_by(deg_to_rad(tq[0]), deg_to_rad(tq[1]) if tq.size() > 1 else 0.0);tactics.tilt = tactics.tilt_to
+			if tq.size() > 2: tactics.span = tq[2]
 		if String(opt.click) != "":   # --click=x:y[:x2:y2]  press at x,y (and drag to x2,y2), as the mouse would
 			var cq: PackedStringArray = String(opt.click).split(":")
 			var c0: = Vector2(float(cq[0]), float(cq[1])); var c1: = c0 if cq.size() < 4 else Vector2(float(cq[2]), float(cq[3]))

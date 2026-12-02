@@ -102,12 +102,25 @@ void AIController::tactics(double dt) {
   double tw = b->twdW;
   twdS += w180(tw - twdS) * std::min(1.0, dt / 4.0);
   meanTwd += w180(tw - meanTwd) * std::min(1.0, dt / 150.0);
+  { double dv = w180(twdS - meanTwd); if (dv > 4.5) devPosT = sim->t; else if (dv < -4.5) devNegT = sim->t; }   // when the wind was last clearly right / left of its mean
   twsS += (b->twsW - twsS) * std::min(1.0, dt / 5.0);
   if (b->u > 0.5) leeAvg += (std::fabs(b->leeway) * R2D - leeAvg) * std::min(1.0, dt / 20.0);
   trimErr += (frand() - 0.5) * dt * 6 * (1.2 - std::min(1.0, skill)); trimErr *= 1 - dt * 0.3;
   noiseT -= dt; if (noiseT <= 0) { noiseT = 20 + frand() * 30; angleNoise = (frand() - 0.5) * 2 * (1.05 - std::min(1.0, skill)) * 4; }
   thinkT -= dt;
-  if (thinkT <= 0) { thinkT = react; updatePolar(); legPlan(); }
+  if (thinkT <= 0) {
+    thinkT = react; updatePolar(); legPlan();
+    if (script.on) {
+      if (sim->t > script.until || b->race.penalty > 0 || b->race.finished) script.on = false;
+      else {
+        double a = script.twa > 0 ? script.twa : P.up; int tk = b->tack();
+        mode = "beat"; useTwa = true; planSide = tk; luff = false; penaltyTurn = false; wantKite = false; reason = "Holding her course";
+        baseHdgDeg = twdS - tk * a; double h = script.avoid ? avoid(baseHdgDeg) : baseHdgDeg;
+        wantHdg = h * D2R; wantTwa = w180(twdS - h); script.dodge = std::max(script.dodge, std::fabs(w180(h - baseHdgDeg)));
+        if (script.speed > 0) targetSpeed = script.speed * P.vUp;
+      }
+    }
+  }
   if (useTwa) wantHdg = (twdS - wantTwa) * D2R;
 }
 
@@ -200,6 +213,7 @@ bool AIController::maneuverClear(double h, const Boat** blocker) const {
 
 // Sail toward T: beat with laylines and shift tactics, run with gybe laylines, or reach straight there.
 void AIController::navTo(V2 T, double layMargin, bool allowShiftTacks) {
+  bool shiftPlay = allowShiftTacks && playShifts;
   if (sim->cfg.mode == "distance") { V2 R = routeTarget(T); if (len(R - T) > 1) { T = R; layMargin = std::max(layMargin, 4.0); allowShiftTacks = false; } }
   double brg = brgTo(T), rel = w180(brg - twdS), dist = std::hypot(T.x - b->x, T.z - b->z), now = sim->t;
   double upA = P.up, dnA = P.dn, loa = b->spec->loa;
@@ -213,20 +227,40 @@ void AIController::navTo(V2 T, double layMargin, bool allowShiftTacks) {
   if (std::fabs(rel) < upCog + layMargin) {
     mode = "beat";
     double over = 1 + (1 - std::min(1.0, skill)) * 3 + cur * 2;  // overstand allowance
-    // laylines: tack when the target bears along the other tack's course made good
-    if (s > 0 && rel >= upCog - 0.5 + over - 1) { s = -1; reason = "On the port layline: tack"; }
+    // laylines: tack when the target bears along the other tack's course made good. In a swinging wind a layline called on
+    // a lift is gone when the wind swings back, so far from the mark it is judged by the less kind of the wind now and
+    // its mean; close to the mark the wind now is what counts.
+    if (playShifts && now - devPosT < 300 && now - devNegT < 300) { double far = clampd((dist - loa * 6) / (loa * 12), 0, 1), dm = w180(meanTwd - twdS); rel -= far * (s > 0 ? std::max(0.0, dm) : std::min(0.0, dm)); }
+    // a tack chosen for a shift or for clear air is carried through: without this the next look at the plan, a moment
+    // later and before the helm has put the boat about, saw "just manoeuvred" and went back to the old tack
+    bool carry = turnTo != 0 && turnTo != s && now - turnT < 9, sticky = false;
+    if (!carry) turnTo = 0;
+    if (carry) { s = turnTo; reason = turnWhy; }
+    else if (s > 0 && rel >= upCog - 0.5 + over - 1) { s = -1; reason = "On the port layline: tack"; }
     else if (s < 0 && rel <= -(upCog - 0.5 + over - 1)) { s = 1; reason = "On the starboard layline: tack"; }
-    else if (allowShiftTacks && canManeuver && dist > loa * 10) {
+    else if (allowShiftTacks && !playShifts && canManeuver && dist > loa * 10) {
+      // shift play switched off: exactly what the fleet did before it could play shifts (the plan asks for the other tack
+      // for one look and then goes back, so the boat sails on to the layline)
       double header = -s * w180(twdS - meanTwd), thr = 4 + (1 - std::min(1.0, skill)) * 10;
-      // tack on a header unless that would sail us toward the layline we just left
       if (header > thr && std::fabs(rel) < upA * 0.75) { s = -s; reason = "Headed: tack onto the lifted tack"; }
-      // stay inside the laylines: if far off to one side, go back toward the middle
       else if (std::fabs(rel) > upA * 0.95 && sgn(rel) == s && dist > loa * 20) { s = -s; reason = "Near the layline: tack back toward the middle"; }
+    }
+    else if (shiftPlay && canManeuver && dist > loa * 12 && b->race.started) {
+      double header = -s * w180(twdS - meanTwd), thr = 5 + (1 - std::min(1.0, skill)) * 10;
+      // Only where the wind has been swinging both ways lately: a wind that keeps turning one way (a persistent shift, a
+      // front) also "heads" one tack, but tacking onto the lifted one then sails away from the new wind, so there she
+      // leaves it to the laylines. A header also has to last a few seconds: a puff's flick is not a shift.
+      bool swinging = now - devPosT < 300 && now - devNegT < 300;
+      double dth = clampd(now - hdrLast, 0, 1.0); hdrLast = now;
+      hdrT = header > thr && swinging ? hdrT + dth : 0;
+      // tack on a header unless that would sail us toward the layline we just left
+      // (and only with open water round her: a tack in a pack of boats means crossings, and crossings mean fouls)
+      if (hdrT > 3 && std::fabs(rel) < upA * 0.75 && clearOfOthers(loa * 7 + 15)) { s = -s; sticky = true; hdrT = 0; reason = "Headed: tack onto the lifted tack"; }
     }
     // dirty air: sitting in another boat's wind shadow for a while, tack away for clear air if we are free to
     double dtAI = clampd(now - dirtyLast, 0, 0.5); dirtyLast = now;
     if (b->race.started && sim->shadowAt(*b) > 0.07) dirtyT += dtAI; else dirtyT = std::max(0.0, dirtyT - 2 * dtAI);
-    if (s == b->tack() && allowShiftTacks && canManeuver && dist > loa * 14 && dirtyT > 8 + (1 - std::min(1.0, skill)) * 10 && (sgn(rel) == s || std::fabs(rel) < upA * 0.5)) { s = -s; reason = "Dirty air: tack for a clear lane"; }
+    if (!carry && s == b->tack() && allowShiftTacks && canManeuver && dist > loa * 14 && dirtyT > 8 + (1 - std::min(1.0, skill)) * 10 && (sgn(rel) == s || std::fabs(rel) < upA * 0.5)) { s = -s; reason = "Dirty air: tack for a clear lane"; }
     if (s != b->tack()) dirtyT = 0;
     // first beat: the fleet does not all go one way; some boats have picked the right-hand side and tack onto port
     // as soon as they have a clear lane (the boats to windward peel off first, which frees the ones below them)
@@ -251,23 +285,27 @@ void AIController::navTo(V2 T, double layMargin, bool allowShiftTacks) {
         waitTackLast = now;
       }
     } else waitTackT = -1;
-    if (s != b->tack()) lastManeuver = now;
+    if (s != b->tack()) { if (!carry) { lastManeuver = now; if (sticky) { turnTo = s; turnT = now; turnWhy = reason; } } } else turnTo = 0;
     planSide = s; useTwa = true; wantTwa = s * upA; baseHdgDeg = twdS - s * upA;
   } else if (std::fabs(rel) > dnA - 3 && !(b->spec->isDinghy() && dnA > 172)) {
     mode = "run";
     double off = 180 - dnA, relDn = w180(rel - 180), over = 1 + (1 - std::min(1.0, skill)) * 4;
     // on starboard gybe (heading twd - dnA, rel -dnA) the mark drifts toward rel +dnA; gybe when it bears along the other gybe
-    if (s > 0 && relDn >= off - over && relDn > 0) { s = -1; reason = "On the gybe layline: gybe"; }
+    bool carry = turnTo != 0 && turnTo != s && now - turnT < 9, sticky = false;
+    if (!carry) turnTo = 0;
+    if (carry) { s = turnTo; reason = turnWhy; }
+    else if (s > 0 && relDn >= off - over && relDn > 0) { s = -1; reason = "On the gybe layline: gybe"; }
     else if (s < 0 && relDn <= -(off - over) && relDn < 0) { s = 1; reason = "On the gybe layline: gybe"; }
     else if (allowShiftTacks && canManeuver && dist > loa * 12) {
       double lifted = s * w180(twdS - meanTwd), thr = 6 + (1 - std::min(1.0, skill)) * 12;  // downwind: gybe on a lift (headed by the other gybe)
-      if (lifted > thr && std::fabs(relDn) < off * 0.7) { s = -s; reason = "Lifted downwind: gybe"; }
+      if (!playShifts) { if (lifted > thr && std::fabs(relDn) < off * 0.7) { s = -s; reason = "Lifted downwind: gybe"; } }
+      else if (lifted > thr && now - devPosT < 300 && now - devNegT < 300 && std::fabs(relDn) < off * 0.7 && clearOfOthers(loa * 7 + 15)) { s = -s; sticky = true; reason = "Lifted downwind: gybe"; }
     }
     bool forced = false;
     if (holdSide) s = b->tack();
     if (shallow(twdS - s * dnA, std::max(60.0, b->u * 25)) && !shallow(twdS + s * dnA, std::max(60.0, b->u * 25))) { s = -s; reason = "Shoal water ahead: gybe"; forced = true; }
     if (s != b->tack() && !forced && !maneuverClear(twdS - s * dnA)) { s = b->tack(); reason = "Waiting for room to gybe"; }
-    if (s != b->tack()) lastManeuver = now;
+    if (s != b->tack()) { if (!carry) { lastManeuver = now; if (sticky) { turnTo = s; turnT = now; turnWhy = reason; } } } else turnTo = 0;
     planSide = s; useTwa = true; wantTwa = s * dnA; baseHdgDeg = twdS - s * dnA;
   } else {
     mode = "reach"; useTwa = false; baseHdgDeg = brg; planSide = rel > 0 ? -1 : 1;  // mark to the right of the wind = port... TWA sign
@@ -350,6 +388,7 @@ void AIController::roundPlan(const Leg& leg, const Mark& m, bool& active) {
     // in the dirty air of the boats ahead), she overstands the next approach: 6 degrees more for each failed fetch.
     if (layLeg != R.leg) { layLeg = R.leg; layExtra = 0; layFailT = -1e9; }
     double lay = std::max(P.up, polar(b->spec->id, twsS / KN + 2.5).up) + (b->spec->isCat() ? 3.0 : 0.0) + clampd(leeAvg, 1, 8) * 0.8 + 1 + (1 - std::min(1.0, skill)) * 2 + layExtra;
+    if (playShifts && sim->t - devPosT < 300 && sim->t - devNegT < 300) { double far = clampd((d - loa * 6) / (loa * 12), 0, 1), dm = w180(meanTwd - twdS); lay -= at * far * (at > 0 ? std::min(0.0, dm) : std::max(0.0, dm)); }   // far out: by the less kind of the wind now and its mean
     double hA = twdS - at * lay; V2 dA{std::sin(hA * D2R), -std::cos(hA * D2R)};   // course made good on the approach tack
     V2 rel{b->x - pass.x, b->z - pass.z};
     double along = dot(rel, dA);                              // < 0: still before the pass point

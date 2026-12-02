@@ -41,6 +41,7 @@ struct Rng {
   double next() { s = s * 1664525u + 1013904223u; return s / 4294967296.0; }
 };
 double frand();  // global convenience RNG (0..1)
+void frandSeed(unsigned s);  // restart the global RNG (tests: the same wind for two runs)
 
 std::string readFile(const std::string& path);
 void setDataDir(const std::string& dir);         // the game shell says where the data folder is (overrides the default)

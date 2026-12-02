@@ -68,9 +68,15 @@ func open(lesson_id: = "") -> void :
 func close() -> void :
 	visible = false;closed.emit()
 
+# the drills a lesson offers: [[id, button text], ...]
+static func drills_of(L: Dictionary) -> Array:
+	if L.has("drills"): return L.drills
+	return [[String(L.drill), "Sail this drill"]] if L.has("drill") else []
+
 func index_of_drill(drill: String) -> int:
 	for k in Lessons.LIST.size():
-		if String(Lessons.LIST[k].get("drill", "")) == drill: return k
+		for d in drills_of(Lessons.LIST[k]):
+			if String(d[0]) == drill: return k
 	return -1
 
 func mark_done(lesson_id: String) -> void :
@@ -114,8 +120,8 @@ func _show_action() -> void :
 		var tb: = Button.new();tb.text = "Test yourself  (%d question%s)" % [quiz.size(), "" if quiz.size() == 1 else "s"];tb.custom_minimum_size = Vector2(280, 50);tb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN;T.primary(tb)
 		var ih: = HBoxContainer.new();ih.add_theme_constant_override("separation", 10);act.add_child(ih)
 		tb.pressed.connect( func(): asking = true;_show_action());ih.add_child(tb);tb.grab_focus.call_deferred()
-		if L.has("drill"):
-			var sk: = Button.new();sk.text = "Go straight to the drill";sk.custom_minimum_size = Vector2(230, 50);sk.pressed.connect( func(): start_drill.emit(String(L.drill), String(L.id)));ih.add_child(sk)
+		for d in drills_of(L):
+			var sk: = Button.new();sk.text = "Go straight to the drill" if not L.has("drills") else String(d[1]);sk.custom_minimum_size = Vector2(230, 50);sk.pressed.connect( func(): start_drill.emit(String(d[0]), String(L.id)));ih.add_child(sk)
 		return
 	if q_index < quiz.size(): _show_question(quiz[q_index], quiz.size());return
 	if quiz.size() > 0:

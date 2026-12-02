@@ -66,8 +66,10 @@ func show_results(r: Dictionary) -> void :
 	var mixed: bool = r.mixed
 	var g: = GridContainer.new();g.columns = 7 if mixed else 6;g.add_theme_constant_override("h_separation", 22);g.add_theme_constant_override("v_separation", 5);hb.add_child(g)
 	var heads: = ["#", "Sail", "Skipper", "Boat", "Elapsed"] + (["Corrected"] if mixed else []) + ["Points"]
-	for hd in heads: g.add_child(T.label(hd, 13, T.DIM, true))
-	var rows: Array = r.rows
+	var plain: bool = r.has("drill") and r.drill.get("plain", false)    # a rules situation: the verdict, no finishing order
+	if not plain:
+		for hd in heads: g.add_child(T.label(hd, 13, T.DIM, true))
+	var rows: Array = [] if plain else r.rows
 	for i in mini(rows.size(), 15):
 		var q: Dictionary = rows[i]; var me: bool = q.me; var team: int = q.team
 		var col: Color = T.ACC if me else T.TXT
@@ -87,7 +89,7 @@ func show_results(r: Dictionary) -> void :
 			h.add_child(T.label("%d" % int(st[k].points), 15, T.ACC if me2 else T.TXT, me2))
 	v.add_child(Control.new())
 	var bh: = HBoxContainer.new();bh.add_theme_constant_override("separation", 12);v.add_child(bh)
-	_btn(bh, ("Next race" if r.series_more else "New series") if r.series else "Race again", "again", true);_btn(bh, "Review race", "review");_btn(bh, "Keep sailing", "keep");_btn(bh, "Main menu", "menu")
+	_btn(bh, ("Next race" if r.series_more else "New series") if r.series else ("Try it again" if plain else "Race again"), "again", true);_btn(bh, "Review race", "review");_btn(bh, "Keep sailing", "keep");_btn(bh, "Main menu", "menu")
 
 func show_help(s: Dictionary) -> void :
 	settings = s

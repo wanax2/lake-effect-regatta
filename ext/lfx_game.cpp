@@ -53,6 +53,15 @@ static const Drill DRILLS[] = {
   {"front", "The front", "A front will swing the wind 35 degrees early in the race. Stay near the middle, then take the lifted tack.", 4, 1, "up"},
   {"gybe", "Gybe on the lifts", "Downwind it is the other way round: when a shift points you above the mark, gybe.", 1, 1, "down"},
   {"start", "Hit the line at the gun", "Seven boats. Be on the line at full speed when the gun goes.", 0, 7, "start"},
+  // rules situations (Sim::placeSituation): you and one other boat, already racing and about to meet
+  {"sit_port", "Port tack meets starboard", "You are on port tack. The boat coming from your right is on starboard and has right of way: pass behind her, or tack.", 0, 1, "sit"},
+  {"sit_stbd", "Starboard tack: hold your course", "You are on starboard tack. The boat on port must keep clear of you: hold a steady course and watch her.", 0, 1, "sit"},
+  {"sit_windward", "Windward boat keeps clear", "Same tack, side by side. You are the windward boat and she is turning up toward you: keep clear of her.", 0, 1, "sit"},
+  {"sit_leeward", "Leeward boat's rights", "Same tack, side by side. You are the leeward boat: the boat to windward must keep clear of you. Hold your course.", 0, 1, "sit"},
+  {"sit_astern", "Catching a boat from astern", "You are faster and right behind her. A boat clear astern keeps clear: steer round her, do not touch.", 0, 1, "sit"},
+  {"sit_portlay", "Port tack at the windward mark", "You are coming in to the windward mark on port. The starboard-tack boat still has right of way here.", 0, 1, "sit"},
+  {"sit_markin", "Leeward mark: inside boat", "You are the inside boat going into the zone. She must give you room to round: take it, close to the mark.", 0, 1, "sit"},
+  {"sit_markout", "Leeward mark: outside boat", "You are the outside boat going into the zone. Give the inside boat room to round the mark.", 0, 1, "sit"},
 };
 static const int NDRILLS = (int)(sizeof(DRILLS) / sizeof(DRILLS[0]));
 static const Drill* findDrill(const std::string& id) { for (auto& d : DRILLS) if (id == d.id) return &d; return nullptr; }
@@ -67,14 +76,14 @@ struct MenuCfg {
   bool seaBreeze = true, front = false, mixed = false, climate = true, autoQ = true;
   bool liveWx = false; int liveDay = 0, liveHour = 14;
   int seasonRaces = 6, crewMode = 0;
-  std::string courseType = "wl", teamCourse = "dig_n", startFlag = "P"; bool scp = false, protests = true; int teamSize = 3;
+  std::string courseType = "wl", teamCourse = "dig_n", startFlag = "P"; bool scp = false, protests = true, aiShifts = true; int teamSize = 3;
   int windPattern = 0; std::string drill = "headers";
   std::string extra = "{}";   // the Godot shell's own settings (graphics, audio, keys), kept as JSON text
   json toJson() const {
     return {{"mode", mode}, {"boat", boat}, {"season", season}, {"distanceRace", distanceRace}, {"port", port}, {"windDir", windDir}, {"tws", tws}, {"gust", gust}, {"shift", shift},
             {"fleet", fleet}, {"skill", skill}, {"clen", clen}, {"laps", laps}, {"tod", tod}, {"rules", rules}, {"twoTurns", twoTurns}, {"aTrim", aTrim}, {"aHike", aHike}, {"aHelm", aHelm}, {"aLay", aLay},
             {"aiWatch", aiWatch}, {"aiSteer", aiSteer}, {"aiTactics", aiTactics}, {"aiStart", aiStart}, {"coach", coach}, {"seaBreeze", seaBreeze}, {"front", front}, {"mixed", mixed}, {"seasonRaces", seasonRaces}, {"crewMode", crewMode}, {"climate", climate},
-            {"courseType", courseType}, {"teamCourse", teamCourse}, {"startFlag", startFlag}, {"scp", scp}, {"protests", protests}, {"teamSize", teamSize}, {"liveWx", liveWx}, {"liveDay", liveDay}, {"liveHour", liveHour}, {"autoQ", autoQ}, {"windPattern", windPattern}, {"drill", drill}};
+            {"courseType", courseType}, {"teamCourse", teamCourse}, {"startFlag", startFlag}, {"scp", scp}, {"protests", protests}, {"aiShifts", aiShifts}, {"teamSize", teamSize}, {"liveWx", liveWx}, {"liveDay", liveDay}, {"liveHour", liveHour}, {"autoQ", autoQ}, {"windPattern", windPattern}, {"drill", drill}};
   }
   void fromJson(const json& j) {
     auto S = [&](const char* k, std::string& v) { if (j.contains(k) && j[k].is_string()) v = j[k].get<std::string>(); };
@@ -84,7 +93,7 @@ struct MenuCfg {
     S("mode", mode); S("boat", boat); S("season", season); S("distanceRace", distanceRace); I("port", port); I("windDir", windDir); D("tws", tws); D("gust", gust); D("shift", shift);
     D("fleet", fleet); D("skill", skill); I("clen", clen); I("laps", laps); I("tod", tod); B("rules", rules); B("twoTurns", twoTurns); B("aTrim", aTrim); B("aHike", aHike); B("aHelm", aHelm); B("aLay", aLay);
     B("aiWatch", aiWatch); B("aiSteer", aiSteer); B("aiTactics", aiTactics); B("aiStart", aiStart); B("coach", coach); B("seaBreeze", seaBreeze); B("front", front); B("mixed", mixed); I("seasonRaces", seasonRaces); I("crewMode", crewMode); B("climate", climate);
-    S("courseType", courseType); S("teamCourse", teamCourse); S("startFlag", startFlag); B("scp", scp); B("protests", protests); I("teamSize", teamSize); B("liveWx", liveWx); I("liveDay", liveDay); I("liveHour", liveHour); B("autoQ", autoQ); I("windPattern", windPattern); S("drill", drill);
+    S("courseType", courseType); S("teamCourse", teamCourse); S("startFlag", startFlag); B("scp", scp); B("protests", protests); B("aiShifts", aiShifts); I("teamSize", teamSize); B("liveWx", liveWx); I("liveDay", liveDay); I("liveHour", liveHour); B("autoQ", autoQ); I("windPattern", windPattern); S("drill", drill);
     windPattern = std::max(0, std::min(5, windPattern)); if (!findDrill(drill)) drill = "headers";
     liveDay = std::max(-1, std::min(6, liveDay)); liveHour = std::max(0, std::min(23, liveHour)); if (tod < 0 || tod >= NTOD) tod = 0;
     if (Env::monthOf(season) < 0 || season.size() != 3) { int m = Env::monthOf(season); season = M3[m >= 0 && m < 12 ? m : 6]; }
@@ -217,7 +226,67 @@ class LfxGame : public RefCounted {
     }
     return true;
   }
+  // ---- rules situations: what happened when the two boats met ----
+  struct Sit { bool on = false, done = false, tacked = false; double t = 0, dmin = 1e9, tmin = 0, hdg0 = 0, turn = 0, endT = -1, cross = 0; int tack0 = 0, leg0 = 0; bool good = false; std::vector<std::string> lines; } sit;
+  void sitTrack(double dt) {
+    if (!sit.on || sit.done || !sim || sim->boats.size() < 2 || dt <= 0) return;
+    Boat& b = *sim->player; Boat& o = *sim->boats[1]; double loa = b.spec->loa;
+    if (sit.t == 0) { sit.hdg0 = b.hdgDeg(); sit.tack0 = b.tack(); sit.leg0 = b.race.leg; }
+    sit.t += dt; double d = std::hypot(b.x - o.x, b.z - o.z);
+    if (d < sit.dmin) { sit.dmin = d; sit.tmin = sit.t; V2 f = o.fwd(); sit.cross = (b.x - o.x) * f.x + (b.z - o.z) * f.z; sit.turn = std::max(sit.turn, std::fabs(w180(b.hdgDeg() - sit.hdg0))); if (b.tack() != sit.tack0) sit.tacked = true; }
+    ds.cue = drillOn->tip;
+    bool mark = std::string(drillOn->id).rfind("sit_mark", 0) == 0;
+    if (sit.endT < 0) {
+      if (!b.race.penaltyRule.empty() || !o.race.penaltyRule.empty()) sit.endT = sit.t + 3.5;
+      else if (mark ? b.race.leg > sit.leg0 && o.race.leg > sit.leg0 : sit.t > sit.tmin + 7 && d > sit.dmin + loa * 3) sit.endT = sit.t + (mark ? 5 : 1);
+      else if (sit.t > (mark ? 100 : 75)) sit.endT = sit.t;
+    }
+    if (sit.endT >= 0 && sit.t >= sit.endT) sitJudge();
+  }
+  void sitJudge() {
+    Boat& b = *sim->player; Boat& o = *sim->boats[1]; std::string id = std::string(drillOn->id).substr(4); auto& L = sit.lines; L.clear();
+    std::string mine = b.race.penaltyRule, hers = o.race.penaltyRule; double gap = std::max(0.0, sit.dmin - b.spec->beam), dodge = o.ai ? o.ai->script.dodge : 0;
+    auto rule = [](const std::string& r) { size_t k = r.find(" ("); return k == std::string::npos ? r : r.substr(0, k); };
+    bool keep = id == "port" || id == "windward" || id == "astern" || id == "portlay" || id == "markout"; sit.good = false;
+    if (keep) {
+      if (!mine.empty()) {
+        L.push_back("You did not keep clear: " + rule(mine) + ".");
+        L.push_back(id == "port" || id == "portlay" ? "A port-tack boat keeps clear of a starboard-tack boat. Decide early: bear away and pass behind her stern, or tack well before you reach her." :
+                    id == "windward" ? "The windward boat keeps clear of the leeward boat. When she turns up toward you, turn up too, or tack away." :
+                    id == "astern" ? "A boat clear astern keeps clear of the boat ahead. Pick a side and steer round her with room to spare." :
+                    "The outside boat gives the inside boat room to sail to the mark and round it. Swing wide before the zone and let her in.");
+      } else if (!hers.empty()) { L.push_back("She was penalised (" + rule(hers) + "), not you: you kept clear."); sit.good = true; }
+      else if ((id == "port" || id == "portlay") && dodge > 12) {
+        L.push_back(fv("No contact - but she had to turn %.0f degrees to miss you. Keeping clear means she can sail her course without doing anything about you. In a race she would protest and win.", dodge));
+        L.push_back("Cross ahead only when you are sure; otherwise bear away early and pass close behind her stern.");
+      } else {
+        sit.good = true;
+        if (id == "port" || id == "portlay") L.push_back(sit.tacked ? fv("You kept clear by tacking away (closest %.0f m).", gap) : sit.cross > 0 ? fv("You crossed ahead of her with %.0f m to spare. Legal - she did not have to alter course - but only try it when you are sure.", gap) : fv("You kept clear by passing behind her stern (%.0f m away). The closer you shave it, the less ground you lose.", gap));
+        else if (id == "windward") L.push_back(fv("You kept clear of the leeward boat (never closer than %.0f m). She may luff you, but must give you room to respond.", gap));
+        else if (id == "astern") L.push_back(sit.cross > 0 ? fv("You sailed round her without touching (%.0f m clear). Once you are overlapped to leeward you have right of way; overlapped to windward you still keep clear.", gap) : fv("You stayed clear behind her (%.0f m). To get past, pick a side and steer round.", gap));
+        else L.push_back("You gave her room and both boats got round. Next time slow a little early and turn in close behind her: wide in, tight out.");
+        if (id == "portlay") L.push_back("Remember: rule 18 (mark-room) does not apply between boats on opposite tacks on a beat. At the windward mark port still gives way to starboard.");
+      }
+    } else {
+      if (!hers.empty()) { L.push_back("She broke a rule (" + rule(hers) + ") - you were in the right. In a race you would hail \"Protest\"."); sit.good = true; }
+      else if (!mine.empty()) {
+        L.push_back("You were penalised: " + rule(mine) + ".");
+        L.push_back(id == "markin" ? "You are owed room to round - but you must still not touch the mark, and room is only what you need to round it." : "Right of way is not a licence to hit her: if you change course you must give her room to keep clear (rule 16), and avoid contact if you can (rule 14).");
+      } else if ((id == "stbd" || id == "leeward") && (sit.tacked || sit.turn > 20)) {
+        L.push_back(sit.tacked ? "You had right of way but tacked away." : fv("You had right of way but turned %.0f degrees away from her.", sit.turn));
+        L.push_back("No rule against that, but you gave away ground you were owed. Hold a steady course and let her do the avoiding - and keep it steady: a right-of-way boat that alters course must give the other room to keep clear (rule 16).");
+      } else {
+        sit.good = true;
+        if (id == "stbd") L.push_back(fv("You held your course and the port-tack boat kept clear (she passed %.0f m away). Exactly right.", gap));
+        else if (id == "leeward") L.push_back(fv("You held your course and the windward boat kept clear (never closer than %.0f m). You may also luff her - slowly enough that she can respond.", gap));
+        else L.push_back("You took your room and rounded inside her. She had to give it: you were overlapped inside when the first of you reached the zone.");
+      }
+    }
+    sit.done = true; double rc = sim->raceClock();
+    for (auto& q : sim->boats) if (!q->race.finished) { q->race.finished = true; q->race.finishT = rc + (q->isPlayer ? 0 : 1); }
+  }
   Dictionary drillReport() {
+    if (sit.on) { Dictionary d; d["title"] = S8(std::string(drillOn->title)); Array L; for (auto& l : sit.lines) L.push_back(S8(l)); d["lines"] = L; d["plain"] = true; return d; }
     Dictionary d; d["title"] = S8(std::string("Drill: ") + drillOn->title); Array L; Boat& b = *sim->player; std::string focus = drillOn->focus;
     auto pct = [](double a, double n) { return n > 1 ? a / n * 100 : -1.0; };
     double up = pct(ds.upFav, ds.upAll), dn = pct(ds.dnFav, ds.dnAll);
@@ -238,6 +307,7 @@ class LfxGame : public RefCounted {
   }
   void drillTrack(double dt) {
     if (!drillOn || !sim || dt <= 0) return; Boat& b = *sim->player;
+    if (sit.on) { sitTrack(dt); return; }
     if (b.race.started && ds.startDelay < 0) { ds.startDelay = std::max(0.0, sim->raceClock()); Polar pol = polar(b.spec->id, std::max(2.0, b.twsW / KN)); double tgt = polarSpeed(b.spec->id, b.twsW / KN, pol.up); ds.startSpeed = tgt > 0.3 ? b.u / KN / tgt : 0; }
     bool up; double m; int lay = 0; ds.cue.clear();
     if (!favoured(b, up, m, &lay)) return;
@@ -378,7 +448,7 @@ class LfxGame : public RefCounted {
     c.fleet = (c.mode == "trial" || c.mode == "free") ? 0 : (int)mc.fleet; c.skill = mc.skill; c.laps = mc.laps; c.courseScale = CLEN[std::max(0, std::min(2, mc.clen))];
     c.rules = mc.rules; c.penaltyTurns = mc.twoTurns ? 2 : 1;
     c.seqLen = c.mode == "distance" ? 120 : (boatSpec(c.boat).isDinghy() || boatSpec(c.boat).isCat()) && mc.startFlag == "P" ? 120 : 180;
-    c.courseType = c.mode == "team" ? mc.teamCourse : mc.courseType; c.startFlag = mc.startFlag; c.penaltyKind = mc.scp ? "scp" : "turns"; c.protests = mc.protests; c.teamSize = mc.teamSize;
+    c.courseType = c.mode == "team" ? mc.teamCourse : mc.courseType; c.startFlag = mc.startFlag; c.penaltyKind = mc.scp ? "scp" : "turns"; c.protests = mc.protests; c.teamSize = mc.teamSize; c.aiShifts = mc.aiShifts;
     if (c.mode == "match" || c.mode == "team") { c.mixed = false; c.penaltyKind = "turns"; c.penaltyTurns = 1; c.startFlag = c.mode == "match" ? "P" : c.startFlag; }
     if (dr) c.distanceRace = dr->id;
     c.season = mc.season; c.tod = TOD[std::max(0, std::min(NTOD - 1, mc.tod))];
@@ -402,8 +472,12 @@ class LfxGame : public RefCounted {
       // a drill: one lap of a windward-leeward, its own shift pattern, light puffs so the shifts stand out, no weather extras
       c.windPattern = d->pattern; c.fleet = d->fleet; c.laps = 1; c.courseType = "wl"; c.startFlag = "P"; c.mixed = false;
       c.climate = false; c.live = false; c.front = false; c.seaBreeze = false; c.gustiness = std::min(c.gustiness, 0.3);
-      c.shorten = false; c.courseChanges = false; if (d->fleet <= 1) c.skill = std::max(c.skill, 0.85);
+      c.shorten = false; c.courseChanges = false; if (d->fleet <= 1) c.skill = std::max(c.skill, 0.85); c.aiShifts = true;
       if (c.tws < 6) c.tws = 8;
+      if (std::string(d->focus) == "sit") {   // a rules situation: two boats put down already racing, steady wind, penalties on the spot
+        c.situation = d->id + 4; c.windPattern = 0; c.laps = 2; c.protests = false; c.gustiness = std::min(c.gustiness, 0.15); c.shiftiness = std::min(c.shiftiness, 0.15);
+        c.tws = clampd(c.tws, 7, 12); c.rules = true;
+      }
     }
     return c;
   }
@@ -416,7 +490,7 @@ class LfxGame : public RefCounted {
     Boat& p = *sim->player; if (!p.ai) p.ai = new AIController(&p, sim.get(), 1.0);
     assistSide = p.tack(); coachText.clear(); seasonScored = false;
     timeScale = 1; autopilot = mc.aiWatch; hasHold = false; man.on = false; manualTrimT = -1e9; acc = 0; shoalT = -99; aLastT = aLt = -1; rev.clear();
-    drillOn = mc.mode == "drill" && findDrill(mc.drill) ? findDrill(mc.drill) : nullptr; ds = DrillStats(); wavOn = false;
+    drillOn = mc.mode == "drill" && findDrill(mc.drill) ? findDrill(mc.drill) : nullptr; ds = DrillStats(); wavOn = false; sit = Sit(); sit.on = drillOn && std::string(drillOn->focus) == "sit";
     if (drillOn) toast(std::string("Drill: ") + drillOn->title + ". " + drillOn->tip);
     inSteer = inSheet = inJib = inHike = inCtl = 0;
     return true;
@@ -961,6 +1035,7 @@ class LfxGame : public RefCounted {
     if (sim->cfg.mode == "trial") sub = sim->newBest ? "New personal best - your ghost will race you next time." : (!sim->ghost.empty() ? "Your best is " + fmtTime(sim->ghostTime) + "." : "");
     else { int lk = Geo::lakeAt(b.x, b.z); sub = (lk >= 0 && lk < (int)Geo::lakes.size() ? Geo::lakes[lk].name : std::string("")) + "  -  " + b.spec->name + "  -  " + fmt("%.0f kn", sim->cfg.tws); }
     if (drillOn) r["drill"] = drillReport();
+    if (drillOn && sit.on) { title = !sit.done ? "Still sailing" : sit.good ? "Well sailed" : "Have another go"; sub = "Rules situation"; }
     r["title"] = S8(title); r["sub"] = S8(sub); r["team"] = S8(sim->teamResult); r["mixed"] = mixed; r["place"] = myPlace; r["code"] = S8(myCode); r["new_best"] = sim->newBest;
     Array dec; for (auto& in : sim->incidents) if (in.heard && in.protested && !in.decision.empty() && in.decision != "Umpire penalty") dec.push_back(S8("Jury: " + in.decision));
     r["decisions"] = dec;
@@ -1062,6 +1137,7 @@ class LfxGame : public RefCounted {
     d["pairs"] = pairs;
     bool up = true; double m = 0;
     int lay = 0; if (favoured(b, up, m, &lay)) { d["fav"] = m; d["up"] = up; d["lay"] = lay; }
+    if (sit.on && drillOn) { d["cue"] = S8(sit.done ? std::string("Done") : std::string(drillOn->tip)); d["sit"] = true; }
     if (c && b.race.started && !b.race.finished && b.race.leg < (int)c->legs.size()) {
       const Leg& leg = c->legs[b.race.leg];
       if (leg.type == "round" && leg.mark >= 0) { d["zone_x"] = c->marks[leg.mark].x; d["zone_z"] = c->marks[leg.mark].z; d["zone_r"] = 3 * b.spec->loa; }

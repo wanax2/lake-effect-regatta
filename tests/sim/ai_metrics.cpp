@@ -34,8 +34,10 @@ int main(int argc, char** argv) {
     for (int seed = seed0; seed < seed0 + seeds; seed++) {
       SimConfig cfg; cfg.port = c.port; cfg.boat = c.boat; cfg.fleet = std::getenv("LFX_SOLO") ? 0 : c.fleet; cfg.tws = c.tws; cfg.twd = 200 + seed * 37; cfg.laps = 2; cfg.courseScale = 0.8; cfg.mode = "buoy";
       cfg.seqLen = boatSpec(c.boat).isDinghy() || boatSpec(c.boat).isCat() ? 120 : 180; cfg.skill = 0.8;
+      cfg.aiShifts = !std::getenv("LFX_NOSHIFT");
       Sim sim(cfg);
-      sim.player->ai = new AIController(sim.player, &sim, 0.95);
+      sim.player->ai = new AIController(sim.player, &sim, 0.95); sim.player->ai->playShifts = cfg.aiShifts;
+      if (std::getenv("LFX_NOSHIFT")) for (auto& bb : sim.boats) bb->ai->playShifts = false;
       std::vector<BoatTrack> tr(sim.boats.size());
       double dt = 1.0 / 30, maxT = 5400; int lastPen = 0;
       struct Snap { double t; int id; double x, z, hdg, u, twa, wantHdg; std::string mode, reason; };

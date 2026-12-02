@@ -357,6 +357,7 @@ Sim::Sim(const SimConfig& c) : cfg(c) {
   if (cfg.mode == "distance") for (auto& d : distanceRaces()) if (d.id == cfg.distanceRace) course = buildDistanceCourse(d, cfg.twd, fleetN + 1, *spec);
   if (course && course->type == "buoy") course->estTime *= polarUpVmg(spec->id, 12) / std::max(0.2, polarUpVmg(spec->id, std::max(4.0, cfg.tws)));
   seqLen = cfg.mode == "trial" ? 30 : cfg.mode == "free" ? 0 : cfg.seqLen;
+  if (!cfg.situation.empty()) seqLen = 0;
   gunT = seqLen;
   for (int i = 0; i <= fleetN; i++) {
     std::string cls = cfg.boat;
@@ -388,6 +389,8 @@ Sim::Sim(const SimConfig& c) : cfg(c) {
   }
   placeBoats();
   for (auto& b : boats) if (!b->isPlayer) b->ai = new AIController(b.get(), this, cfg.skill * (0.82 + frand() * 0.36));
+  for (auto& b : boats) if (b->ai) b->ai->playShifts = cfg.aiShifts;
+  if (!cfg.situation.empty() && course) { umpired = true; placeSituation(); }
   for (auto& b : boats) updateEnv(*b, 0, true);
 }
 Sim::~Sim() { for (auto& b : boats) delete b->ai; }
@@ -416,6 +419,49 @@ void Sim::placeBoats() {
     double slip = back * std::tan((pl.up + 3 + 13) * D2R);   // boats crab to leeward while creeping at low speed: start them up-track of where the geometry says   // on the boat's starboard close-hauled approach track to its slot on the line
     b.x = mid.x + rt.x * (across * lineLen + slip) - up.x * back; b.z = mid.z + rt.z * (across * lineLen + slip) - up.z * back;
     b.psi = wrapPi(cfg.twd * D2R - 50 * D2R); b.u = 1.2; b.mainSheet = 0.6; b.jibSheet = 0.6;
+  }
+}
+// Rules situations: the player and one other boat are put down already racing, on courses that bring them together in
+// about twenty seconds. The other boat sails a set piece (AIController::script) so the meeting happens every time.
+//   port / stbd      opposite tacks on the beat (rule 10): the player on port / on starboard
+//   windward / leeward   same tack, overlapped (rule 11): the player to windward of a boat that luffs / to leeward of one bearing away
+//   astern           catching a slower boat from clear astern (rule 12)
+//   portlay          the player on port meets a starboard-tack boat at the windward mark (rule 10 still; rule 18 does not apply)
+//   markin / markout overlapped into the zone at the leeward mark (rule 18): the player inside / outside
+void Sim::placeSituation() {
+  const std::string& id = cfg.situation; Boat& me = *player; if (boats.size() < 2) return; Boat& ot = *boats[1];
+  double tws = std::max(4.0, cfg.tws); Polar pl = polar(spec->id, tws); double upA = std::min(pl.up, 50.0), v = polarSpeed(spec->id, tws, upA) * KN, loa = spec->loa, T = 22;
+  V2 up = course->start.up; const Mark& W = course->marks[course->legs[0].mark];
+  V2 C = course->start.mid + (V2{W.x, W.z} - course->start.mid) * 0.45;
+  double twd = Env::windAt(C.x, C.z, 0).twd;                           // the wind where they meet (the shore bends it away from the course wind)
+  double hS = twd - upA, hP = twd + upA;                       // close-hauled headings: starboard tack, port tack
+  auto dir = [](double h) { return V2{std::sin(h * D2R), -std::cos(h * D2R)}; };
+  auto put = [&](Boat& b, V2 p, double h, double u, int leg) {
+    b.x = p.x; b.z = p.z; b.psi = wrapPi(h * D2R); b.u = u; b.v = 0; b.r = 0; b.mainSheet = b.jibSheet = leg % 2 ? 0.85 : 0.12;
+    b.race.started = true; b.race.ocsChecked = true; b.race.startT = 0; b.race.leg = leg; b.race.lastPos = p; b.race.hasPrevAng = false;
+  };
+  auto hold = [&](double twa, double speed, bool avoid, double until) { if (ot.ai) { ot.ai->script.on = true; ot.ai->script.twa = twa; ot.ai->script.speed = speed; ot.ai->script.avoid = avoid; ot.ai->script.until = until; ot.ai->playShifts = false; } };
+  if (id == "port" || id == "stbd") {
+    Boat& onP = id == "port" ? me : ot; Boat& onS = id == "port" ? ot : me;
+    put(onP, C - dir(hP) * (v * T), hP, v, 0); put(onS, C - dir(hS) * (v * T), hS, v, 0); hold(0, 0, true, 60);
+  } else if (id == "windward" || id == "leeward") {
+    // both on starboard tack, a length and a half apart; the boat to windward is the one on the right looking along the course
+    V2 f = dir(hS), wv = rightOf(f); Boat& wb = id == "windward" ? me : ot; Boat& lb = id == "windward" ? ot : me;
+    put(lb, C, hS, v, 0); put(wb, C + wv * (loa * 0.8 + spec->beam) - f * (loa * 0.25), hS, v, 0);
+    if (id == "windward") hold(upA - 13, 0, false, 45); else hold(upA + 12, 0, true, 45);
+  } else if (id == "astern") {
+    V2 f = dir(hS); put(ot, C, hS, v * 0.6, 0); put(me, C - f * (loa * 4.5), hS, v, 0); hold(0, 0.55, false, 70);
+  } else if (id == "portlay") {
+    V2 M = V2{W.x, W.z} - dir(hS) * (loa * 3.5) + rightOf(dir(hS)) * (W.r + spec->beam + 2);   // on the starboard layline, 3.5 lengths short of the mark
+    put(ot, M - dir(hS) * (v * T), hS, v, 0); put(me, M - dir(hP) * (v * T), hP, v, 0); hold(0, 0, true, 16);
+  } else if (id == "markin" || id == "markout") {
+    int li = (int)course->legs.size() > 1 && course->legs[1].mark >= 0 ? 1 : 0; const Leg& lg = course->legs[li]; const Mark& L = course->marks[lg.mark];
+    V2 d = V2{L.x - W.x, L.z - W.z}; d = d * (1.0 / std::max(1.0, len(d))); V2 r = rightOf(d) * (lg.portRounding ? 1.0 : -1.0);   // toward the side the boats pass on
+    double dn = std::min(pl.dn, 165.0), vd = polarSpeed(spec->id, tws, dn) * KN, hd = std::atan2(d.x, -d.z) * R2D;
+    V2 base = V2{L.x, L.z} - d * (loa * 12) + r * (L.r + loa * 0.9);
+    Boat& in = id == "markin" ? me : ot; Boat& out = id == "markin" ? ot : me;
+    put(in, base, hd, vd, li); put(out, base + r * (spec->beam * 2.2 + 2.0), hd, vd, li);
+    (void)up;
   }
 }
 void Sim::msg(const std::string& text, const std::string& kind) { messages.push_back({text, kind, t}); if (messages.size() > 30) messages.erase(messages.begin()); }
