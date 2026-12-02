@@ -217,6 +217,7 @@ func _right(hb: HBoxContainer) -> void :
 	var buoys: = func(): return cfg.mode != "free" and cfg.mode != "distance"
 	var shaped: = func(): return cfg.mode in ["buoy", "season"]
 	_note(r, "racehelp", T.DIM)
+	_sel(r, "s:view2d", "View", [[false, "3D"], [true, "Tactics (top-down 2D)"]])
 	_sel(r, "drill", "Drill", DRILLS, func(): return cfg.mode == "drill")
 	_sel(r, "teamSize", "Teams", [[2, "2 v 2"], [3, "3 v 3"], [4, "4 v 4"]], func(): return cfg.mode == "team")
 	_slider(r, "fleet", "Fleet", 1, 14, 1, func(x): return "%d boats" % int(x), fleet)

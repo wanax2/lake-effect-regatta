@@ -14,6 +14,7 @@ const Hud: = preload("res://ui/hud.gd")
 const Chart: = preload("res://ui/chart.gd")
 const Overlays: = preload("res://ui/overlays.gd")
 const School: = preload("res://ui/school.gd")
+const Tactics: = preload("res://ui/tactics.gd")
 const PerfOverlay: = preload("res://ui/perf.gd")
 const Sound: = preload("res://audio/sound.gd")
 const View: = preload("res://view.gd")
@@ -30,7 +31,7 @@ var loading_frames: = 0
 var restart: = false
 const SETTINGS_REV: = 3
 var settings: = {"rev": SETTINGS_REV, "preset": 2, "shadows": 2, "ssr": true, "ssao": true, "volumetrics": false, "msaa": 1, "scale": 1.0, "trees": 1.0, "distance": 1.0, 
-	"fullscreen": false, "vsync": true, "ui_scale": 1.0, "vol_master": 0.8, "vol_ambient": 0.8, "vol_effects": 0.9, "key_hints": true, "keys": {}}
+	"fullscreen": false, "vsync": true, "ui_scale": 1.0, "vol_master": 0.8, "vol_ambient": 0.8, "vol_effects": 0.9, "key_hints": true, "keys": {}, "view2d": false}
 
 var ui: CanvasLayer
 var backdrop: TextureRect
@@ -65,6 +66,8 @@ var big_map: = false
 var reviewing: = false
 var hud_drag: = {}
 var school: Control
+var tactics: Control
+var tac_on: = false          # this race is shown in the top-down tactics view (the 3D world is not built until asked for)
 var school_lesson: = ""   # the lesson a drill was started from: the school reopens there afterwards
 var review_vis: = true
 var view_drag: = false
@@ -81,7 +84,7 @@ var aq_hold: = 0.0
 
 
 
-var opt: = {"shot": "", "screen": "", "tab": "", "frames": 40, "warm": 0.0, "set": "", "cam": "", "gfx": -1, "hud": "", "wx": "", "kite": "", "backdrop": "", "view": "", "orbit": "", "perf": "", "run": 0.0, "gust": "", "tcam": "", "pick": "", "find": "", "rvt": -1e9, "click": "", "lesson": "", "answer": -1}
+var opt: = {"shot": "", "screen": "", "tab": "", "frames": 40, "warm": 0.0, "set": "", "cam": "", "gfx": -1, "hud": "", "wx": "", "kite": "", "backdrop": "", "view": "", "orbit": "", "perf": "", "run": 0.0, "gust": "", "tcam": "", "pick": "", "find": "", "rvt": -1e9, "click": "", "lesson": "", "answer": -1, "v2d": ""}
 var frame: = 0
 
 func _ready() -> void :
@@ -101,6 +104,7 @@ func _ready() -> void :
 	backdrop = TextureRect.new();backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);backdrop.stretch_mode = TextureRect.STRETCH_SCALE;backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var gr: = Gradient.new();gr.offsets = PackedFloat32Array([0.0, 0.52, 0.56, 1.0]);gr.colors = PackedColorArray([Color("6fa5d6"), Color("cfe0ea"), Color("3f6f8f"), Color("12344c")])
 	var gt: = GradientTexture2D.new();gt.gradient = gr;gt.fill_from = Vector2(0, 0);gt.fill_to = Vector2(0, 1);gt.width = 8;gt.height = 256;backdrop.texture = gt;root.add_child(backdrop)
+	tactics = Tactics.new();root.add_child(tactics)
 	hud = Hud.new();hud.visible = false;root.add_child(hud)
 	chart = Chart.new();chart.visible = false;chart.enlarge_requested.connect( func(): _set_big_map(true));chart.review_closed.connect( func(): _review(false));root.add_child(chart)
 	overlays = Overlays.new();root.add_child(overlays);overlays.action.connect(_overlay_action);overlays.bindings_changed.connect(_save_settings)
@@ -232,7 +236,13 @@ func _begin_race() -> bool:
 	if not ok:
 		_to_menu();menu.warn.text = "Could not start the race: " + String(game.last_error());return false
 	sim = game.get_sim()
-	_view_build()
+	tac_on = bool(settings.get("view2d", false)) or school_lesson != "" or opt.v2d in ["true", "back"]
+	tactics.game = game;tactics.visible = tac_on
+	if tac_on:
+		tactics.reset(float(game.chart_race(1000.0).get("length", 0.0)), game.get_cfg().mode == "distance")
+		var gc: Dictionary = game.get_cfg()
+		if not gc.aiSteer and not gc.aiWatch and not gc.aiTactics: game.toast_msg("Tactics view. Tip: Helpers > 'AI steers to the best angles' sails the boat for you, so you only call the tacks", "tip")
+	else: _view_build()
 	cam_yaw = 0.0;cam_pitch = 0.25;cam_dist = 1.0;look_yaw = 0.0;look_pitch = -0.05;cam_init = false;cam.h_offset = 0.0;cam.v_offset = 0.0
 	if opt.orbit != "":
 		var f: = String(opt.orbit).split_floats(",")
@@ -241,7 +251,7 @@ func _begin_race() -> bool:
 	_set_big_map(false);chart.game = game;chart.show_lay = show_lay
 	if opt.shot != "": chart.budget = 500.0
 	var show_hud: bool = opt.hud != "false"
-	backdrop.visible = false;hud.visible = show_hud;chart.visible = show_hud;overlays.close();st = St.PLAY
+	backdrop.visible = false;hud.visible = show_hud;chart.visible = show_hud and not tac_on;overlays.close();st = St.PLAY
 	_layout()
 	return true
 
@@ -293,6 +303,7 @@ func _set_big_map(on: bool) -> void :
 	big_map = on;chart.mode = "big" if on else "mini";chart.slot = 1 if on else 0;chart.req_span = 0.0;chart.over_key = ""
 	if on: chart.reset_view(hud_data.get("mode", "") == "distance")
 	hud.big_chart = on;_layout()
+	if tac_on: chart.visible = on and hud.visible
 
 func _layout() -> void :
 	if chart == null: return
@@ -337,7 +348,9 @@ func _frame(dt: float) -> void :
 	var p0: = Time.get_ticks_usec()
 	hud_data = game.hud();hud.set_data(hud_data)
 	var p1: = Time.get_ticks_usec()
-	chart.show_lay = show_lay;chart.tick(game.chart_race(chart.span))
+	var cr: Dictionary = game.chart_race(maxf(chart.span, tactics.span * 3.0) if tac_on else chart.span)
+	chart.show_lay = show_lay;chart.tick(cr)
+	if tac_on: tactics.top_inset = 86.0 * hud.K;tactics.tick(cr)
 	var p2: = Time.get_ticks_usec()
 	_update_camera(dt)
 	_view_update(dt)
@@ -429,6 +442,8 @@ func _unhandled_input(ev: InputEvent) -> void :
 					return
 			elif not hud_drag.is_empty(): hud_drag = {};return
 		if ev.button_index == MOUSE_BUTTON_LEFT or ev.button_index == MOUSE_BUTTON_RIGHT: view_drag = ev.pressed
+		elif tac_on and ev.pressed and (ev.button_index == MOUSE_BUTTON_WHEEL_UP or ev.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+			tactics.zoom(-0.15 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else 0.15)
 		elif ev.pressed and (ev.button_index == MOUSE_BUTTON_WHEEL_UP or ev.button_index == MOUSE_BUTTON_WHEEL_DOWN):
 			cam_dist = clampf(cam_dist * exp(-0.12 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else 0.12), 0.25, 40.0 if cam_mode == Cam.TOP else 12.0)
 		return
@@ -440,13 +455,17 @@ func _unhandled_input(ev: InputEvent) -> void :
 		if hud.visible and not view_drag:
 			var over: bool = not hud.hit_at(hud.make_canvas_position_local(ev.position)).is_empty()
 			Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if over else Input.CURSOR_ARROW)
-		if view_drag:
+		if view_drag and tac_on: tactics.pan_px(ev.relative)
+		elif view_drag:
 			if cam_mode == Cam.HELM: look_yaw -= ev.relative.x * 0.004;look_pitch = clampf(look_pitch - ev.relative.y * 0.003, -0.9, 0.9)
 			else: cam_yaw -= ev.relative.x * 0.005;cam_pitch = clampf(cam_pitch + ev.relative.y * 0.004, 0.03, 1.45)
 		return
 	if ev.is_echo(): return
 	if cancel: _pause(true)
 	elif ev.is_action_pressed("help"): _help(true)
+	elif ev is InputEventKey and ev.pressed and ev.keycode == KEY_F2: _toggle_tactics()
+	elif tac_on and ev.is_action_pressed("camera"): tactics.wind_up = not tactics.wind_up
+	elif tac_on and ev.is_action_pressed("chart_follow") and not big_map: tactics.follow = true
 	elif ev.is_action_pressed("camera"): cam_mode = (cam_mode + 1) % 3
 	elif ev.is_action_pressed("cam_chase"): cam_mode = Cam.CHASE
 	elif ev.is_action_pressed("cam_helm"): cam_mode = Cam.HELM
@@ -533,13 +552,22 @@ func _view_build() -> void :
 	if opt.kite == "true" and view.fleet: view.fleet.api.set_kite(view.fleet.player, true, true)
 
 func _view_update(dt: float) -> void :
-	if view: view.helm_view = cam_mode == Cam.HELM;view.update(dt, cam)
+	if view and not tac_on: view.helm_view = cam_mode == Cam.HELM;view.update(dt, cam)
+
+# F2: between the tactics view and 3D. The 3D world is only built the first time it is wanted.
+func _toggle_tactics() -> void :
+	tac_on = not tac_on;tactics.visible = tac_on
+	if tac_on: tactics.reset(float(game.chart_race(1000.0).get("length", 0.0)), game.get_cfg().mode == "distance")
+	elif view == null: _view_build();cam_init = false
+	if view: view.visible = not tac_on
+	chart.visible = hud.visible and (not tac_on or big_map)
 
 func _view_settings() -> void :
 	if view: view.apply_settings(_gfx())
 	elif bview: bview.apply_settings(_gfx())
 
 func _view_clear() -> void :
+	if tactics: tactics.visible = false
 	if view: view.clear();view.free();view = null
 
 
@@ -682,6 +710,7 @@ func _shots() -> void :
 				fast_forward(3600.0, true);_show_results();_review(true)
 				if float(opt.rvt) > -1e8: chart.review_t = float(opt.rvt);chart.scrub.set_value_no_signal(chart.review_t);chart._bar_text()
 		if opt.gust == "true" and sim: _toggle_gust()
+		if opt.v2d in ["toggle", "back"]: _toggle_tactics()   # --v2d=true tactics view; toggle: 3D then F2; back: tactics then F2
 		if String(opt.click) != "":   # --click=x:y[:x2:y2]  press at x,y (and drag to x2,y2), as the mouse would
 			var cq: PackedStringArray = String(opt.click).split(":")
 			var c0: = Vector2(float(cq[0]), float(cq[1])); var c1: = c0 if cq.size() < 4 else Vector2(float(cq[2]), float(cq[3]))

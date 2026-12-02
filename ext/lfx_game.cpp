@@ -192,12 +192,30 @@ class LfxGame : public RefCounted {
   const Drill* drillOn = nullptr;
   struct DrillStats { double upFav = 0, upAll = 0, dnFav = 0, dnAll = 0, startDelay = -1, startSpeed = 0; int tacks = 0, gybes = 0, lastTack = 0; std::string cue; } ds;
   // Which tack (upwind) or gybe (downwind) points closer to the next mark, and by how much (degrees; > 0 = the one you're on)
-  bool favoured(const Boat& b, bool& up, double& margin) {
-    V2 T; if (!sim->course || !b.race.started || b.race.finished || !legTarget(b, T)) return false;
+  // The wind's average direction over the last few minutes (a unit vector): what a shift is measured against
+  double wavX = 0, wavZ = 0; bool wavOn = false;
+  void windTrack(double dt) {
+    if (!sim || dt <= 0) return; double a = sim->player->twdW * D2R, k = wavOn ? std::min(1.0, dt / 240.0) : 1.0;
+    wavX += (std::sin(a) - wavX) * k; wavZ += (std::cos(a) - wavZ) * k; wavOn = true;
+  }
+  // Is the player on the better tack (upwind) or gybe (downwind)? margin > 0: yes, by that many degrees.
+  //   Between the laylines it is the shift that decides: the wind against its recent average. Upwind the lifted tack is
+  //   the better one; downwind the headed gybe is. lay = +1 when this tack already fetches the mark, -1 when the other does.
+  bool favoured(const Boat& b, bool& up, double& margin, int* lay = nullptr) {
+    V2 T; if (lay) *lay = 0;
+    if (!sim->course || !b.race.started || b.race.finished || !legTarget(b, T)) return false;
     double twd = b.twdW, brg = std::atan2(T.x - b.x, -(T.z - b.z)) * R2D; up = std::fabs(w180(brg - twd)) < 90;
-    Polar pol = polar(b.spec->id, std::max(2.0, b.twsW / KN)); double ang = up ? pol.up : std::min(pol.dn, 160.0);   // (a boat that runs dead downwind still has a better gybe once the wind shifts)
-    auto off = [&](int s) { return std::fabs(w180(twd - s * ang - brg)); };
-    margin = off(-b.tack()) - off(b.tack()); return true;
+    double shift = wavOn ? w180(twd - std::atan2(wavX, wavZ) * R2D) : 0; int s = b.tack();
+    margin = (up ? 1 : -1) * s * shift;
+    Polar pol = polar(b.spec->id, std::max(2.0, b.twsW / KN)); double ang = up ? pol.up : std::min(pol.dn, 165.0);
+    // which side of each layline the mark lies: positive = the mark is inside (to leeward of) that tack's course, so it cannot be fetched yet
+    auto need = [&](int tk) { return -(up ? 1 : -1) * tk * w180(twd - tk * ang - brg); };
+    double cur = need(s), oth = need(-s), dist = std::hypot(T.x - b.x, T.z - b.z);
+    if (dist > b.spec->loa * 3) {
+      if (cur <= 2) { if (lay) *lay = 1; margin = std::max(margin, 5.0); }
+      else if (oth <= 2) { if (lay) *lay = -1; margin = std::min(margin, -5.0 - cur * 0.2); }
+    }
+    return true;
   }
   Dictionary drillReport() {
     Dictionary d; d["title"] = S8(std::string("Drill: ") + drillOn->title); Array L; Boat& b = *sim->player; std::string focus = drillOn->focus;
@@ -208,8 +226,8 @@ class LfxGame : public RefCounted {
       L.push_back(S8(ds.startDelay < 0 ? std::string("You did not start") : ds.startDelay <= 3 && ds.startSpeed > 0.8 ? std::string("A sharp start: on time and at speed") :
                      ds.startDelay <= 3 ? std::string("On time, but slow: sheet in sooner so you hit the line at full speed") : std::string("Late: hold closer to the line and pull the trigger earlier")));
     }
-    if (up >= 0) L.push_back(S8(fv("Upwind you were on the favoured tack %.0f%% of the time (%d tacks)", up, ds.tacks)));
-    if (dn >= 0) L.push_back(S8(fv("Downwind you were on the favoured gybe %.0f%% of the time (%d gybes)", dn, ds.gybes)));
+    if (up >= 0) L.push_back(S8(fv("Upwind you were on the lifted tack %.0f%% of the time (%d tacks)", up, ds.tacks)));
+    if (dn >= 0) L.push_back(S8(fv("Downwind you were on the better gybe %.0f%% of the time (%d gybes)", dn, ds.gybes)));
     double main = focus == "down" ? dn : focus == "start" ? -1 : up;
     if (main >= 0) L.push_back(S8(main >= 80 ? std::string("Sharp: you were on the right side of the shifts nearly all the time") : main >= 60 ? std::string("Good: a few shifts got away - tack (or gybe) a little sooner") :
                                   std::string("Keep at it: when the other ") + (focus == "down" ? "gybe" : "tack") + " points closer to the mark, change over"));
@@ -221,16 +239,18 @@ class LfxGame : public RefCounted {
   void drillTrack(double dt) {
     if (!drillOn || !sim || dt <= 0) return; Boat& b = *sim->player;
     if (b.race.started && ds.startDelay < 0) { ds.startDelay = std::max(0.0, sim->raceClock()); Polar pol = polar(b.spec->id, std::max(2.0, b.twsW / KN)); double tgt = polarSpeed(b.spec->id, b.twsW / KN, pol.up); ds.startSpeed = tgt > 0.3 ? b.u / KN / tgt : 0; }
-    bool up; double m; ds.cue.clear();
-    if (!favoured(b, up, m)) return;
+    bool up; double m; int lay = 0; ds.cue.clear();
+    if (!favoured(b, up, m, &lay)) return;
     // (running dead downwind the wind flicks from one quarter to the other: a gybe only counts once the boat is clearly on the new one)
     int tk = b.tack(); double ta = std::fabs(b.twa()) * R2D;
     if (ta < 165 || ds.lastTack == 0) { if (ds.lastTack != 0 && tk != ds.lastTack) { if (up) ds.tacks++; else ds.gybes++; } ds.lastTack = tk; }
     if (std::fabs(m) >= 4) { if (up) { ds.upAll += dt; if (m > 0) ds.upFav += dt; } else { ds.dnAll += dt; if (m > 0) ds.dnFav += dt; } }
     const char* turn = up ? "tack" : "gybe";
-    if (m <= -4) ds.cue = fv("Headed by %.0f degrees: the other %s points closer to the mark - %s", -m, turn, turn);
-    else if (m >= 4) ds.cue = fv("Lifted by %.0f degrees: this %s is the one - stay on it", m, turn);
-    else ds.cue = fv("Even: neither %s is favoured", turn);
+    if (lay > 0) ds.cue = fv("You are laying the mark on this %s: sail for it", turn);
+    else if (lay < 0) ds.cue = fv("You have reached the layline: %s for the mark", turn);
+    else if (m <= -4) ds.cue = up ? fv("Headed %.0f degrees: tack", -m) : fv("Lifted %.0f degrees: gybe", -m);
+    else if (m >= 4) ds.cue = up ? fv("Lifted %.0f degrees: stay on this tack", m) : fv("Headed %.0f degrees: stay on this gybe", m);
+    else ds.cue = "Wind near its average: either " + std::string(turn) + " will do";
   }
   struct Review { double rc0 = 0, dt = 2, next = -1e18; int n = 0; std::vector<std::vector<float>> xzp; std::vector<double> twd; void clear() { rc0 = 0; dt = 2; next = -1e18; n = 0; xzp.clear(); twd.clear(); } } rev;
   void recordReview() {
@@ -253,7 +273,7 @@ class LfxGame : public RefCounted {
   Env::Forecast fc; std::string fcKey; Env::Timeline liveTl;
   // audio memory
   double aLastBow = 0, aLastT = -1, aCool = 0, aLm = -1, aLj = -1, aLt = -1, hornT = -1e9;
-  Raster raster[3];
+  Raster raster[4];   // 0 small chart, 1 big chart, 2 menu preview, 3 the tactics view's background
 
  protected:
   static void _bind_methods() {
@@ -292,6 +312,7 @@ class LfxGame : public RefCounted {
     ClassDB::bind_method(D_METHOD("chart_work", "slot", "budget_ms"), &LfxGame::chart_work);
     ClassDB::bind_method(D_METHOD("chart_overlays", "x0", "z0", "x1", "z1", "span"), &LfxGame::chart_overlays);
     ClassDB::bind_method(D_METHOD("chart_race", "span"), &LfxGame::chart_race);
+    ClassDB::bind_method(D_METHOD("tactics", "cx", "cz", "span", "n"), &LfxGame::tactics);
     ClassDB::bind_method(D_METHOD("depth_info", "x", "z"), &LfxGame::depth_info);
     ClassDB::bind_method(D_METHOD("time_scale"), &LfxGame::time_scale);
   }
@@ -395,7 +416,7 @@ class LfxGame : public RefCounted {
     Boat& p = *sim->player; if (!p.ai) p.ai = new AIController(&p, sim.get(), 1.0);
     assistSide = p.tack(); coachText.clear(); seasonScored = false;
     timeScale = 1; autopilot = mc.aiWatch; hasHold = false; man.on = false; manualTrimT = -1e9; acc = 0; shoalT = -99; aLastT = aLt = -1; rev.clear();
-    drillOn = mc.mode == "drill" && findDrill(mc.drill) ? findDrill(mc.drill) : nullptr; ds = DrillStats();
+    drillOn = mc.mode == "drill" && findDrill(mc.drill) ? findDrill(mc.drill) : nullptr; ds = DrillStats(); wavOn = false;
     if (drillOn) toast(std::string("Drill: ") + drillOn->title + ". " + drillOn->tip);
     inSteer = inSheet = inJib = inHike = inCtl = 0;
     return true;
@@ -722,7 +743,7 @@ class LfxGame : public RefCounted {
       acc = 0;
     }
     recordReview();
-    drillTrack(dt * timeScale);
+    windTrack(dt * timeScale); drillTrack(dt * timeScale);
     for (auto& e : sim->events) { Dictionary d; d["type"] = S8(e.type); d["flag"] = e.flag; ev.push_back(d); }
     sim->events.clear();
     if (sim->messages.size() > 200) sim->messages.erase(sim->messages.begin(), sim->messages.end() - 60);
@@ -966,8 +987,8 @@ class LfxGame : public RefCounted {
   }
 
   // ---------------------------------------------------------------- chart
-  Ref<Image> chart_request(int slot, double cx, double cz, double span, int res) { return raster[std::max(0, std::min(2, slot))].request(cx, cz, span, res); }
-  Ref<Image> chart_work(int slot, double budget) { return raster[std::max(0, std::min(2, slot))].work(budget); }
+  Ref<Image> chart_request(int slot, double cx, double cz, double span, int res) { return raster[std::max(0, std::min(3, slot))].request(cx, cz, span, res); }
+  Ref<Image> chart_work(int slot, double budget) { return raster[std::max(0, std::min(3, slot))].work(budget); }
   Dictionary chart_overlays(double x0, double z0, double x1, double z1, double span) {
     Dictionary d; Array snd, haz, aids;
     auto inV = [&](V2 p) { return p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1; };
@@ -1005,6 +1026,46 @@ class LfxGame : public RefCounted {
       q["x"] = x; q["z"] = z; q["psi"] = p; boats.push_back(q);
     }
     d["boats"] = boats;
+    return d;
+  }
+  // What the top-down tactics view draws beyond chart_race: every boat with its sail, the wind over the area as a grid,
+  // who must keep clear between the player and the boats round it, and whether the player is on the favoured tack.
+  //   wind: n*n pairs (direction it blows from in degrees, speed in knots), row by row from (cx - span/2, cz - span/2)
+  Dictionary tactics(double cx, double cz, double span, int n) {
+    Dictionary d; if (!sim) return d;
+    Boat& b = *sim->player; Course* c = sim->course.get(); double t = sim->t;
+    d["time"] = t; d["twd"] = wrap360(b.twdW); d["tws"] = b.twsW / KN; d["axis"] = wrap360(sim->cfg.twd); d["racing"] = c != nullptr; d["clock"] = c ? sim->raceClock() : 0.0;
+    n = std::max(2, std::min(24, n));
+    PackedFloat32Array w; w.resize(n * n * 2);
+    for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
+      Env::Wind q = Env::windAt(cx + (i / (n - 1.0) - 0.5) * span, cz + (j / (n - 1.0) - 0.5) * span, t);
+      w[(j * n + i) * 2] = (float)q.twd; w[(j * n + i) * 2 + 1] = (float)(q.tws / KN);
+    }
+    d["wind"] = w; d["wind_n"] = n; d["wind_mean"] = Env::meanWindAt(cx, cz, t).tws / KN;
+    Array boats;
+    for (auto& o : sim->boats) {
+      Dictionary q; q["x"] = o->x; q["z"] = o->z; q["psi"] = o->psi; q["loa"] = o->spec->loa; q["beam"] = o->spec->beam; q["boom"] = std::fabs(o->boomAngle);
+      q["tack"] = o->tack(); q["twa"] = o->twa() * R2D; q["me"] = o->isPlayer; q["sail"] = S8(o->sailNo); q["name"] = o->isPlayer ? String("You") : S8(o->name);
+      q["penalty"] = o->race.penalty > 0; q["finished"] = o->race.finished; q["started"] = o->race.started; q["rank"] = o->race.rank; q["kn"] = o->u / KN;
+      q["kite"] = o->kiteUp; q["shadow"] = sim->shadowAt(*o); q["team"] = sim->cfg.mode == "team" ? sim->X(*o).team : -1;
+      boats.push_back(q);
+    }
+    d["boats"] = boats;
+    // right of way between the player and each boat close enough to matter
+    Array pairs;
+    if (c && !b.race.finished) for (size_t i = 0; i < sim->boats.size(); i++) {
+      Boat* o = sim->boats[i].get(); if (o == &b || o->race.finished) continue;
+      double dist = std::hypot(o->x - b.x, o->z - b.z); if (dist > (b.spec->loa + o->spec->loa) * 4 + 30) continue;
+      auto g = sim->whoKeepsClear(&b, o); if (!g.first) continue;
+      Dictionary q; q["i"] = (int)i; q["mine"] = g.first == &b; q["rule"] = S8(g.second); q["dist"] = dist; pairs.push_back(q);
+    }
+    d["pairs"] = pairs;
+    bool up = true; double m = 0;
+    int lay = 0; if (favoured(b, up, m, &lay)) { d["fav"] = m; d["up"] = up; d["lay"] = lay; }
+    if (c && b.race.started && !b.race.finished && b.race.leg < (int)c->legs.size()) {
+      const Leg& leg = c->legs[b.race.leg];
+      if (leg.type == "round" && leg.mark >= 0) { d["zone_x"] = c->marks[leg.mark].x; d["zone_z"] = c->marks[leg.mark].z; d["zone_r"] = 3 * b.spec->loa; }
+    }
     return d;
   }
   Dictionary chart_race(double span) {
