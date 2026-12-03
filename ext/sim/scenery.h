@@ -26,5 +26,12 @@ struct Stats { int boxes = 0, polys = 0, roads = 0, bridges = 0, drawnBuildings 
 void build(Geom& g, int quality, Stats* st = nullptr, Geom* roadsOut = nullptr);   // roadsOut: roads and bridges separately
 V2 origin();
 
+// For the map under the tactics view: draw the venue's roads, bridges and buildings into an RGBA picture whose pixel
+// (i, j) is centred on world point (x0 + (i + 0.5) * step, z0 + (j + 0.5) * step). Alpha is set to 0 where it draws
+// (the picture's "this is land, not water" mark). Nothing is drawn where a pixel is too coarse to show it.
+void drawMap(unsigned char* rgba, int res, double x0, double z0, double step);
+struct Label { std::string name; V2 p; };
+std::vector<Label> names();    // named places in the loaded scenery (clubs, lighthouses)
+
 }  // namespace Scenery
 }  // namespace lfx

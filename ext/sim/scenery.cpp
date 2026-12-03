@@ -145,6 +145,58 @@ bool load(int portIdx) {
   return true;
 }
 
+// ---------------- the flat map ----------------
+namespace {
+struct Canvas {
+  unsigned char* px; int res; double x0, z0, step;
+  void dot(int i, int j, const unsigned char* c) { if (i < 0 || j < 0 || i >= res || j >= res) return; unsigned char* d = px + ((size_t)j * res + i) * 4; d[0] = c[0]; d[1] = c[1]; d[2] = c[2]; d[3] = 0; }
+  bool outside(V2 a, V2 b, double pad) const { double w = res * step; return std::max(a.x, b.x) < x0 - pad || std::min(a.x, b.x) > x0 + w + pad || std::max(a.z, b.z) < z0 - pad || std::min(a.z, b.z) > z0 + w + pad; }
+  // a line `width` metres wide (never thinner than one pixel)
+  void line(V2 a, V2 b, double width, const unsigned char* c) {
+    if (outside(a, b, width)) return;
+    double ax = (a.x - x0) / step, az = (a.z - z0) / step, bx = (b.x - x0) / step, bz = (b.z - z0) / step, r = std::max(0.5, width / step * 0.5);
+    double L = std::hypot(bx - ax, bz - az); int n = std::max(1, (int)std::ceil(L * 2)); int ir = (int)std::ceil(r);
+    for (int s = 0; s <= n; s++) {
+      double x = ax + (bx - ax) * s / n, z = az + (bz - az) * s / n;
+      if (x < -ir || z < -ir || x > res + ir || z > res + ir) continue;
+      if (r <= 0.75) { dot((int)std::floor(x), (int)std::floor(z), c); continue; }
+      for (int j = (int)std::floor(z - r); j <= (int)std::floor(z + r); j++) for (int i = (int)std::floor(x - r); i <= (int)std::floor(x + r); i++)
+        if ((i + 0.5 - x) * (i + 0.5 - x) + (j + 0.5 - z) * (j + 0.5 - z) <= r * r) dot(i, j, c);
+    }
+  }
+  void polygon(const std::vector<V2>& P, const unsigned char* c) {
+    double xa = 1e18, xb = -1e18, za = 1e18, zb = -1e18; for (auto& q : P) { xa = std::min(xa, q.x); xb = std::max(xb, q.x); za = std::min(za, q.z); zb = std::max(zb, q.z); }
+    if (outside({xa, za}, {xb, zb}, 0)) return;
+    int i0 = std::max(0, (int)std::floor((xa - x0) / step)), i1 = std::min(res - 1, (int)std::floor((xb - x0) / step)), j0 = std::max(0, (int)std::floor((za - z0) / step)), j1 = std::min(res - 1, (int)std::floor((zb - z0) / step));
+    bool any = false;
+    for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) if (inPoly(P, {x0 + (i + 0.5) * step, z0 + (j + 0.5) * step})) { dot(i, j, c); any = true; }
+    if (!any) dot((int)std::floor(((xa + xb) / 2 - x0) / step), (int)std::floor(((za + zb) / 2 - z0) / step), c);   // smaller than a pixel: one dot
+  }
+};
+}
+void drawMap(unsigned char* rgba, int res, double x0, double z0, double step) {
+  if (!gLoaded || step > 45) return;
+  Canvas cv{rgba, res, x0, z0, step};
+  static const unsigned char ROADC[3] = {252, 249, 240}, MAJOR[3] = {248, 222, 150}, EDGE[3] = {168, 160, 146}, BLD[3] = {158, 146, 136}, TALL[3] = {128, 118, 114};
+  static const double RW[] = {6, 14, 10, 8, 6, 5};
+  // roads: minor ones drop out as the map zooms out; each is drawn with a darker casing when there is room for one
+  for (int pass = 0; pass < 2; pass++) for (auto& r : roads) {
+    int cls = std::min(5, std::max(0, r.cls)); bool major = cls >= 1 && cls <= 2; double w = RW[cls] * 1.3;
+    if (!major && step > (cls == 3 ? 28 : 12)) continue;
+    bool casing = w / step > 2.2;
+    if (pass == 0 && !casing) continue;
+    for (size_t k = 0; k + 1 < r.p.size(); k++) cv.line(r.p[k], r.p[k + 1], pass == 0 ? w + 2.4 * step : w, pass == 0 ? EDGE : (major ? MAJOR : ROADC));
+  }
+  if (step > 14) return;
+  for (auto& b : boxes) {
+    double ca = std::cos(b.ang), sa = std::sin(b.ang), hl = b.len * 0.5, hw = b.wid * 0.5;
+    std::vector<V2> P = {b.c + V2{ca * hl - sa * hw, sa * hl + ca * hw}, b.c + V2{ca * hl + sa * hw, sa * hl - ca * hw}, b.c + V2{-ca * hl + sa * hw, -sa * hl - ca * hw}, b.c + V2{-ca * hl - sa * hw, -sa * hl + ca * hw}};
+    cv.polygon(P, b.h >= 30 ? TALL : BLD);
+  }
+  for (auto& p : polys) cv.polygon(p.p, p.h >= 30 ? TALL : BLD);
+}
+std::vector<Label> names() { std::vector<Label> out; if (gLoaded) for (auto& n : named) out.push_back({n.name, n.c}); return out; }
+
 // ---------------- geometry ----------------
 namespace {
 struct Builder {

@@ -377,6 +377,8 @@ func _read_controls(dt: float) -> void :
 		var tv: = (1.0 if Input.is_key_pressed(KEY_PAGEUP) or (ctrl and Input.is_key_pressed(KEY_UP)) else 0.0) - (1.0 if Input.is_key_pressed(KEY_PAGEDOWN) or (ctrl and Input.is_key_pressed(KEY_DOWN)) else 0.0)
 		var tu: = (1.0 if ctrl and Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if ctrl and Input.is_key_pressed(KEY_LEFT) else 0.0)
 		if tv != 0.0 or tu != 0.0: tactics.tilt_by(tv * dt * 0.9, tu * dt * 1.2)
+		var zk: = (1.0 if Input.is_key_pressed(KEY_MINUS) or Input.is_key_pressed(KEY_KP_SUBTRACT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_EQUAL) or Input.is_key_pressed(KEY_PLUS) or Input.is_key_pressed(KEY_KP_ADD) else 0.0)
+		if zk != 0.0: tactics.zoom(zk * dt * 1.4)
 		if ctrl and (Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_RIGHT)): steer = 0.0;sheet = 0.0
 	var tr: = Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT) - Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT)
 	if absf(tr) >= 0.08:
@@ -449,9 +451,13 @@ func _unhandled_input(ev: InputEvent) -> void :
 					else: hud_drag = hit;_hud_slide(ev.position)
 					return
 			elif not hud_drag.is_empty(): hud_drag = {};return
+		if tac_on and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and tactics.click(tactics.make_canvas_position_local(ev.position)): return
 		if ev.button_index == MOUSE_BUTTON_LEFT or ev.button_index == MOUSE_BUTTON_RIGHT: view_drag = ev.pressed
 		elif tac_on and ev.pressed and (ev.button_index == MOUSE_BUTTON_WHEEL_UP or ev.button_index == MOUSE_BUTTON_WHEEL_DOWN):
-			tactics.zoom(-0.15 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else 0.15)
+			# the wheel tilts the view (forward: up toward 3D, back: down to the flat map); with Ctrl held it zooms
+			var up: bool = ev.button_index == MOUSE_BUTTON_WHEEL_UP
+			if ev.ctrl_pressed: tactics.zoom(-0.15 if up else 0.15)
+			else: tactics.tilt_by(0.105 if up else -0.105)
 		elif ev.pressed and (ev.button_index == MOUSE_BUTTON_WHEEL_UP or ev.button_index == MOUSE_BUTTON_WHEEL_DOWN):
 			cam_dist = clampf(cam_dist * exp(-0.12 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else 0.12), 0.25, 40.0 if cam_mode == Cam.TOP else 12.0)
 		return

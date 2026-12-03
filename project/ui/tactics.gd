@@ -25,6 +25,8 @@ var trails: Array = []
 var trail_t: = -1e9
 var last_time: = -1e9
 var placed: Array[Vector2] = []
+var labels: Array = []       # LfxGame.map_labels(): place names for the map
+var buttons: Array = []      # [[Rect2, what]] the on-screen zoom buttons, as drawn
 var top_inset: = 100.0       # room the HUD takes at the top
 # Tilting: straight down the view is a flat drawing. Tilted, a camera looks at the same spot from the side: the real
 # boat models stand on the chart (main.gd builds that scene) and everything here is drawn where the camera sees it.
@@ -125,7 +127,8 @@ func tick(r: Dictionary) -> void :
 	var drift: = 1.0 if req_span <= 0.0 else Vector2(req_c.x - cx, req_c.y - cz).length() / span
 	if req_span <= 0.0 or drift > 0.2 or absf(req_span - cover * 1.3) / req_span > 0.12:
 		var g: = span * 0.1;req_c = Vector2(round(cx / g) * g, round(cz / g) * g);req_span = cover * 1.3
-		var pre: Image = game.chart_request(3, req_c.x, req_c.y, req_span, 560)
+		var pre: Image = game.chart_request(3, req_c.x, req_c.y, req_span, 760)
+		var hw: = req_span * 0.5;labels = game.map_labels(req_c.x - hw, req_c.y - hw, req_c.x + hw, req_c.y + hw, span)
 		if pre != null and tex == null: tex = ImageTexture.create_from_image(pre);tex_c = req_c;tex_span = req_span
 	var img: Image = game.chart_work(3, 4.0)
 	if img != null: tex = ImageTexture.create_from_image(img);tex_c = req_c;tex_span = req_span
@@ -170,6 +173,7 @@ func _draw() -> void :
 		var px: = tex_span * sc
 		bg.texture = tex;bg.size = Vector2(px, px);bg.pivot_offset = Vector2(px, px) / 2;bg.rotation = rot;bg.position = _p(tex_c.x, tex_c.y) - Vector2(px, px) / 2
 	_draw_wind(sc)
+	_draw_labels()
 	var twd: float = d.twd; var boats: Array = d.boats
 	# dirty air: a cone of disturbed wind down from every sail
 	var dn: = - _wdir(twd); var side: = Vector2( - dn.y, dn.x)
@@ -256,6 +260,7 @@ func _draw() -> void :
 		else: s = ("Headed %d deg - good gybe" % int(round(m))) if m > 0.0 else ("Lifted %d deg - gybe" % int(round( - m)))
 		_txt(_p(me.x, me.z) + Vector2(0, maxf(float(me.loa) * sc, 22.0) * 0.5 + 34), s, 14, T.GOOD if m >= 4.0 else (T.WARN if m > -4.0 else Color("ff8d85")), 1, true, true)
 	_wind_rose()
+	_draw_tools()
 
 func _draw_wind(sc: float) -> void :
 	var w: PackedFloat32Array = d.wind; var n: int = d.wind_n; var mean: float = maxf(float(d.wind_mean), 0.5)
@@ -268,8 +273,9 @@ func _draw_wind(sc: float) -> void :
 			var wq: = Vector2(cx + (i / (n - 1.0) - 0.5) * cover, cz + (j / (n - 1.0) - 0.5) * cover)
 			wp[j * n + i] = wq;ok[j * n + i] = 1 if _depth(wq) > 2.0 else 0
 			pts[j * n + i] = _p(wq.x, wq.y) if ok[j * n + i] else Vector2.ZERO
-			var k: = clampf(w[(j * n + i) * 2 + 1] / mean - 1.0, -0.5, 0.6)
-			cols[j * n + i] = Color(0.02, 0.10, 0.24, k * 0.75) if k > 0.0 else Color(0.85, 0.94, 1.0, - k * 0.6)
+			var kn0: = w[(j * n + i) * 2 + 1]
+			var k: = clampf(kn0 / mean - 1.0, -0.5, 0.6)
+			cols[j * n + i] = Color(0.85, 0.94, 1.0, 0.0) if kn0 < 0.0 else (Color(0.02, 0.10, 0.24, k * 0.75) if k > 0.0 else Color(0.85, 0.94, 1.0, - k * 0.6))
 	for j in n - 1:
 		for i in n - 1:
 			var a: = j * n + i
@@ -282,6 +288,7 @@ func _draw_wind(sc: float) -> void :
 			var c: = pts[j * n + i]
 			if ok[j * n + i] == 0 or c.x < 0 or c.y < top_inset or c.x > size.x or c.y > size.y: continue
 			var kn: = w[(j * n + i) * 2 + 1]; var L: = clampf(8.0 + kn * 1.3, 10.0, 34.0); var col: = Color(1, 1, 1, 0.6)
+			if kn < 0.0: continue
 			# the arrow lies on the water: its two ends are world points, so it foreshortens with the tilt
 			var half: = - _wdir(w[(j * n + i) * 2]) * L * 0.5 / sc; var wa: = wp[j * n + i] - half; var wb: = wp[j * n + i] + half
 			if _depth(wa) < 2.0 or _depth(wb) < 2.0: continue
@@ -331,6 +338,67 @@ func _tag(q: Dictionary, col: Color) -> void :
 	var lab: String = "You" if q.me else String(q.sail)
 	_txt(top, lab + ("  %.1f kn" % float(q.kn) if q.me or span < 500.0 else ""), 12, col.lightened(0.5), 1, true, true)
 
+# Place names on the map. Towns first, then venues, waters, islands, clubs and lights; a name is left out where it
+# would sit on one already placed.
+const LABEL_ORDER: = {3: 0, 0: 1, 4: 2, 5: 3, 1: 4, 2: 5}
+func _draw_labels() -> void :
+	if labels.is_empty(): return
+	var order: = labels.duplicate();order.sort_custom( func(a, b): return int(LABEL_ORDER.get(int(a.kind), 9)) < int(LABEL_ORDER.get(int(b.kind), 9)))
+	var put: Array[Rect2] = []; var seen: = {}
+	for q in order:
+		var kind: int = q.kind; var name_: String = q.name
+		if seen.has(name_) or ((kind == 1 or kind == 2) and span > 3500.0) or (kind == 5 and span > 30000.0): continue
+		var w: = Vector2(q.x, q.z)
+		if _depth(w) < 2.0: continue
+		var p: = _p(w.x, w.y)
+		if p.x < -40.0 or p.y < top_inset + 34.0 or p.x > size.x + 40.0 or p.y > size.y + 20.0: continue
+		var sz: = 16 if kind == 3 else (14 if kind == 4 or kind == 0 else 12)
+		var f: Font = T.bold if kind == 3 or kind == 0 or kind == 4 else T.font
+		var tw: = f.get_string_size(name_, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+		var at: = Vector2(p.x - tw * 0.5, p.y + sz * 0.35) if kind == 4 else Vector2(p.x + 8.0, p.y + sz * 0.35)
+		var box: = Rect2(at.x - 6.0, at.y - sz, tw + 12.0, sz * 1.4)
+		var clash: = false
+		for o in put:
+			if o.intersects(box): clash = true;break
+		if clash: continue
+		put.append(box);seen[name_] = true
+		var ink: = Color("1b3d5c") if kind == 4 else (Color("2a2118") if kind == 3 else (Color("7a1f6e") if kind == 2 else Color("3a3126")))
+		var halo: = Color(0.85, 0.93, 0.98, 0.85) if kind == 4 else Color(1, 1, 1, 0.85)
+		match kind:
+			3: draw_circle(p, 4.5, Color("2a2118"));draw_circle(p, 2.5, Color.WHITE)
+			0: draw_rect(Rect2(p - Vector2(4, 4), Vector2(8, 8)), Color("c2410c"));draw_rect(Rect2(p - Vector2(2, 2), Vector2(4, 4)), Color.WHITE)
+			1: draw_colored_polygon(PackedVector2Array([p + Vector2(0, -5), p + Vector2(4.5, 4), p + Vector2(-4.5, 4)]), Color("1d4ed8"))
+			2: draw_circle(p, 4.0, Color("a21caf"));draw_circle(p, 1.6, Color("fde68a"))
+			5: draw_circle(p, 2.5, Color("3a3126"))
+		draw_string_outline(f, at, name_, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, 5, halo)
+		draw_string(f, at, name_, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, ink)
+
+# a scale bar (flat view only: tilted, a metre is a different length up the screen) and the zoom buttons
+func _draw_tools() -> void :
+	buttons = []
+	var o: = Vector2(28, top_inset + 196)
+	for k in 2:
+		var r: = Rect2(o + Vector2(k * 46, 0), Vector2(40, 40))
+		draw_style_box(T.box(Color(0.04, 0.09, 0.13, 0.85), 8, Color(1, 1, 1, 0.35), 1, 0), r)
+		var c: = r.get_center()
+		draw_line(c - Vector2(9, 0), c + Vector2(9, 0), Color.WHITE, 3.0)
+		if k == 0: draw_line(c - Vector2(0, 9), c + Vector2(0, 9), Color.WHITE, 3.0)
+		buttons.append([r, "in" if k == 0 else "out"])
+	_txt(o + Vector2(43, 54), "zoom", 11, Color(1, 1, 1, 0.75), 1)
+	if in3d(): return
+	var m: = 130.0 / _sc(); var p10: = pow(10.0, floor(log(m) / log(10.0))); var n: = m / p10
+	var len_m: = p10 * (5.0 if n >= 5.0 else (2.0 if n >= 2.0 else 1.0)); var px: = len_m * _sc()
+	var a: = Vector2(size.x / 2 - px / 2, size.y - 44.0)
+	draw_line(a + Vector2(0, 1), a + Vector2(px, 1), Color(0, 0, 0, 0.5), 5.0);draw_line(a, a + Vector2(px, 0), Color.WHITE, 3.0)
+	for e in [a, a + Vector2(px, 0)]: draw_line(e - Vector2(0, 6), e + Vector2(0, 6), Color.WHITE, 3.0)
+	_txt(a + Vector2(px / 2, -13), ("%d m" % int(len_m)) if len_m < 1000.0 else ("%s km" % str(len_m / 1000.0).trim_suffix(".0")), 12, Color.WHITE, 1, true, true)
+
+# a click on one of the on-screen buttons? (true: it was used)
+func click(pos: Vector2) -> bool:
+	for b in buttons:
+		if (b[0] as Rect2).has_point(pos): zoom(-0.35 if b[1] == "in" else 0.35);return true
+	return false
+
 func _wind_rose() -> void :
 	var o: = Vector2(70, top_inset + 86); var twd: float = d.twd; var axis: float = d.axis
 	draw_circle(o, 50, Color(0.04, 0.09, 0.13, 0.82))
@@ -343,4 +411,4 @@ func _wind_rose() -> void :
 	_txt(o + Vector2(0, 66), "WIND %03d  %.0f kn" % [int(round(twd)) % 360, float(d.tws)], 13, T.TXT, 1, true, true)
 	if d.get("racing", false):
 		_txt(o + Vector2(0, 90), "steady" if absf(sh) < 2.5 else ("%d deg %s of the course" % [int(round(absf(sh))), "right" if sh > 0 else "left"]), 12, T.ACC if absf(sh) >= 2.5 else T.DIM, 1, false, true)
-	_txt(Vector2(size.x / 2, top_inset + 16), "Tactics view  -  wheel: zoom  -  drag: pan  -  right-drag or Ctrl+arrows: tilt and turn%s  -  C: %s  -  H: follow  -  F2: full 3D" % ["  -  Home: flat" if tilt_to > 0.0 or turn != 0.0 else "", "north up" if wind_up else "wind up"], 11, Color(1, 1, 1, 0.8), 1)
+	_txt(Vector2(size.x / 2, top_inset + 16), "Tactics view  -  wheel: tilt  -  + and - (or Ctrl+wheel): zoom  -  drag: pan  -  right-drag: tilt and turn%s  -  C: %s  -  H: follow  -  F2: full 3D" % ["  -  Home: flat" if tilt_to > 0.0 or turn != 0.0 else "", "north up" if wind_up else "wind up"], 11, Color(1, 1, 1, 0.8), 1)

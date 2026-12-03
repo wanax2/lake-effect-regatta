@@ -10,6 +10,7 @@
 #include "sim/env.h"
 #include "sim/geo.h"
 #include "sim/liveweather.h"
+#include "sim/scenery.h"
 #include "json.hpp"
 #include <algorithm>
 #include <cstdio>
@@ -149,16 +150,56 @@ static Ref<Image> makeImage(int n, const std::vector<uint8_t>& px) {
   PackedByteArray a; a.resize((int64_t)px.size()); std::memcpy(a.ptrw(), px.data(), px.size());
   return Image::create_from_data(n, n, false, Image::FORMAT_RGBA8, a);
 }
+// The map (the tactics view's background): land coloured by what is on it, shaded by its slope, with roads, buildings
+// and harbour walls drawn in. Alpha 0 marks land, 255 water (the view's shaders colour the two differently).
+static const uint8_t MAP_LAND[11][3] = {{217, 211, 184}, {166, 196, 146}, {190, 216, 160}, {222, 208, 192}, {205, 197, 204}, {241, 229, 178}, {180, 206, 190}, {223, 219, 168}, {184, 218, 154}, {199, 206, 160}, {193, 189, 178}};
+static void mapLand(double x, double z, uint8_t* o) {
+  int lu = Scenery::loaded() ? Scenery::landuse(x, z) : 0; if (lu < 0 || lu > 10) lu = 0;
+  o[0] = MAP_LAND[lu][0]; o[1] = MAP_LAND[lu][1]; o[2] = MAP_LAND[lu][2]; o[3] = 0;
+}
 struct Raster {
-  std::string key; double cx = 0, cz = 0, span = 0; int res = 0, row = 0; bool done = true;
-  std::vector<uint8_t> img; std::vector<int8_t> band;
+  std::string key; double cx = 0, cz = 0, span = 0; int res = 0, row = 0; bool done = true, detail = false;
+  std::vector<uint8_t> img; std::vector<int8_t> band; std::vector<float> elev;
+  void finishMap() {
+    double step = span / res, x0 = cx - span / 2, z0 = cz - span / 2;
+    // hill shading: the light comes from the north-west, so slopes facing it are lighter and the far sides darker
+    for (int j = 0; j < res - 1; j++) for (int i = 0; i < res - 1; i++) {
+      size_t a = (size_t)j * res + i; if (band[a] != -1 || band[a + res + 1] != -1) continue;
+      double sl = (elev[a + res + 1] - elev[a]) / (step * 1.414), k = clampd(1.0 + 1.6 * std::atan(sl * 3.0) / 1.5708 * 0.35, 0.72, 1.16);
+      uint8_t* d = &img[a * 4]; for (int c = 0; c < 3; c++) d[c] = (uint8_t)clampd(d[c] * k, 0, 255);
+    }
+    // harbour walls, piers and breakwaters
+    static const uint8_t STONE[3] = {120, 116, 110}, DECK[3] = {150, 132, 110};
+    double w = res * step;
+    if (step < 40) for (size_t h = 0; h < Geo::harbours.size(); h++) {
+      const Geo::Harbour& H = Geo::harbours[h]; if (H.area) continue; const std::vector<V2>& P = Geo::harbourXZ(h); if (P.size() < 2) continue;
+      bool pier = H.type == "pier"; double wd = std::max(H.width > 0 ? H.width : (pier ? 2.5 : 6.0), step), r = std::max(0.5, wd / step * 0.5);
+      for (size_t k = 0; k + 1 < P.size(); k++) {
+        V2 a = P[k], b = P[k + 1];
+        if (std::max(a.x, b.x) < x0 || std::min(a.x, b.x) > x0 + w || std::max(a.z, b.z) < z0 || std::min(a.z, b.z) > z0 + w) continue;
+        double ax = (a.x - x0) / step, az = (a.z - z0) / step, bx = (b.x - x0) / step, bz = (b.z - z0) / step; int n = std::max(1, (int)std::ceil(std::hypot(bx - ax, bz - az) * 2));
+        for (int q = 0; q <= n; q++) {
+          double x = ax + (bx - ax) * q / n, z = az + (bz - az) * q / n;
+          for (int j = (int)std::floor(z - r); j <= (int)std::floor(z + r); j++) for (int i = (int)std::floor(x - r); i <= (int)std::floor(x + r); i++) {
+            if (i < 0 || j < 0 || i >= res || j >= res) continue;
+            if (r > 0.75 && (i + 0.5 - x) * (i + 0.5 - x) + (j + 0.5 - z) * (j + 0.5 - z) > r * r) continue;
+            uint8_t* d = &img[((size_t)j * res + i) * 4]; const uint8_t* c = pier ? DECK : STONE; d[0] = c[0]; d[1] = c[1]; d[2] = c[2]; d[3] = 0;
+          }
+        }
+      }
+    }
+    Scenery::drawMap(img.data(), res, x0, z0, step);
+  }
   Ref<Image> request(double ncx, double ncz, double nspan, int nres) {
     char k[96]; std::snprintf(k, 96, "%.0f:%.0f:%.0f:%d:%d", ncx, ncz, nspan, nres, Geo::regionVersion());
     if (key == k) return Ref<Image>();
     key = k; cx = ncx; cz = ncz; span = nspan; res = std::max(16, std::min(1200, nres)); row = 0; done = false;
-    img.assign((size_t)res * res * 4, 0); band.assign((size_t)res * res, 0);
+    img.assign((size_t)res * res * 4, 0); band.assign((size_t)res * res, 0); if (detail) elev.assign((size_t)res * res, 0);
     const int r = 64; std::vector<uint8_t> p((size_t)r * r * 4); double st = span / r; int8_t b;   // quick preview so the chart is never blank
-    for (int j = 0; j < r; j++) for (int i = 0; i < r; i++) depthColor(cx - span / 2 + (i + 0.5) * st, cz - span / 2 + (j + 0.5) * st, &p[((size_t)j * r + i) * 4], b);
+    for (int j = 0; j < r; j++) for (int i = 0; i < r; i++) {
+      double x = cx - span / 2 + (i + 0.5) * st, z = cz - span / 2 + (j + 0.5) * st; uint8_t* o = &p[((size_t)j * r + i) * 4];
+      depthColor(x, z, o, b); if (detail && b == -1) mapLand(x, z, o);
+    }
     return makeImage(r, p);
   }
   Ref<Image> work(double budgetMs) {
@@ -166,15 +207,20 @@ struct Raster {
     double t0 = nowMs(), step = span / res, x0 = cx - span / 2, z0 = cz - span / 2;
     while (row < res && nowMs() - t0 < budgetMs) {
       int j = row;
-      for (int i = 0; i < res; i++) depthColor(x0 + (i + 0.5) * step, z0 + (j + 0.5) * step, &img[((size_t)j * res + i) * 4], band[(size_t)j * res + i]);
+      for (int i = 0; i < res; i++) {
+        double x = x0 + (i + 0.5) * step, z = z0 + (j + 0.5) * step; size_t a = (size_t)j * res + i;
+        depthColor(x, z, &img[a * 4], band[a]);
+        if (detail && band[a] == -1) { mapLand(x, z, &img[a * 4]); elev[a] = (float)Geo::elevation(x, z).h; }
+      }
       row++;
     }
     if (row < res) return Ref<Image>();
+    if (detail) finishMap();
     for (int j = 1; j < res; j++) for (int i = 1; i < res; i++) {   // depth contours and the shoreline
       int8_t a = band[j * res + i], l = band[j * res + i - 1], u = band[(j - 1) * res + i];
       if (a != l || a != u) {
         uint8_t* d = &img[((size_t)j * res + i) * 4];
-        if (a == -1 || l == -1 || u == -1) { d[0] = 90; d[1] = 80; d[2] = 60; }
+        if (a == -1 || l == -1 || u == -1) { d[0] = 90; d[1] = 80; d[2] = 60; if (detail) d[3] = 0; }
         else { d[0] = (uint8_t)std::max(0, d[0] - 70); d[1] = (uint8_t)std::max(0, d[1] - 55); d[2] = (uint8_t)std::max(0, d[2] - 30); }
       }
     }
@@ -381,6 +427,7 @@ class LfxGame : public RefCounted {
     ClassDB::bind_method(D_METHOD("chart_request", "slot", "cx", "cz", "span", "res"), &LfxGame::chart_request);
     ClassDB::bind_method(D_METHOD("chart_work", "slot", "budget_ms"), &LfxGame::chart_work);
     ClassDB::bind_method(D_METHOD("chart_overlays", "x0", "z0", "x1", "z1", "span"), &LfxGame::chart_overlays);
+    ClassDB::bind_method(D_METHOD("map_labels", "x0", "z0", "x1", "z1", "span"), &LfxGame::map_labels);
     ClassDB::bind_method(D_METHOD("chart_race", "span"), &LfxGame::chart_race);
     ClassDB::bind_method(D_METHOD("tactics", "cx", "cz", "span", "n"), &LfxGame::tactics);
     ClassDB::bind_method(D_METHOD("depth_info", "x", "z"), &LfxGame::depth_info);
@@ -1062,8 +1109,46 @@ class LfxGame : public RefCounted {
   }
 
   // ---------------------------------------------------------------- chart
-  Ref<Image> chart_request(int slot, double cx, double cz, double span, int res) { return raster[std::max(0, std::min(3, slot))].request(cx, cz, span, res); }
+  Ref<Image> chart_request(int slot, double cx, double cz, double span, int res) { raster[3].detail = true; if (slot == 3 && sim) Scenery::load(sim->cfg.port); return raster[std::max(0, std::min(3, slot))].request(cx, cz, span, res); }
   Ref<Image> chart_work(int slot, double budget) { return raster[std::max(0, std::min(3, slot))].work(budget); }
+  // Names for the map: venues, clubs, lights, towns, islands and waters inside a rectangle.
+  //   kind 0 venue, 1 club or marina, 2 light, 3 town, 4 water, 5 island / point / landmark
+  struct MapName { std::string name; double lat, lon; int kind; };
+  std::vector<MapName> mapNames; bool mapNamesLoaded = false;
+  void loadMapNames() {
+    mapNamesLoaded = true;
+    static const struct { const char* n; double la, lo; int k; } PLACES[] = {
+#include "places.inc"
+    };
+    for (auto& p : PLACES) mapNames.push_back({p.n, p.la, p.lo, p.k});
+    try {
+      json h = json::parse(readFile(dataPath("harbours.json")));
+      for (auto& c : h.value("clubs", json::array())) if (c.contains("n") && c.contains("p")) mapNames.push_back({c["n"].get<std::string>(), c["p"][0].get<double>(), c["p"][1].get<double>(), 1});
+      for (auto& c : h.value("lights", json::array())) if (c.contains("n") && c.contains("p")) mapNames.push_back({c["n"].get<std::string>(), c["p"][0].get<double>(), c["p"][1].get<double>(), 2});
+    } catch (...) {}
+    try {
+      json L = json::parse(readFile(dataPath("landmarks.json")));
+      for (auto& l : L.value("landmarks", json::array())) { std::string t = l.value("type", ""), n = l.value("name", ""); if (n.empty() || t == "skyline") continue; mapNames.push_back({n, l.value("lat", 0.0), l.value("lon", 0.0), t == "light" || t == "screwpile" ? 2 : 5}); }
+    } catch (...) {}
+  }
+  Array map_labels(double x0, double z0, double x1, double z1, double span) {
+    Array out; if (!mapNamesLoaded) loadMapNames();
+    auto add = [&](const std::string& n, V2 p, int kind) { if (p.x < x0 || p.x > x1 || p.z < z0 || p.z > z1) return; Dictionary q; q["x"] = p.x; q["z"] = p.z; q["name"] = S8(n); q["kind"] = kind; out.push_back(q); };
+    bool worldR = Geo::worldRegion();
+    for (auto& m : mapNames) {
+      if ((m.kind == 1 || m.kind == 2) && span > 9000) continue;
+      // (the detailed lake charts are one map; anywhere else the map is centred on the venue, so only what is near it projects sensibly)
+      V2 p = Geo::toXZ(m.lat, m.lon); if (!Geo::inRegion(p.x, p.z)) continue;
+      add(m.name, p, m.kind);
+    }
+    for (size_t i = 0; i < Geo::ports.size(); i++) { const Port& P = Geo::ports[i]; if (P.world != worldR) continue; if (worldR && sim && (int)i != sim->cfg.port) continue; add(P.name, {P.x, P.z}, 0); }
+    if (span < 9000) for (auto& n : Scenery::names()) add(n.name, n.p, 1);
+    if (span < 60000) for (auto& lk : Geo::lakes) {   // a lake's name, where its middle is in view
+      if (lk.rings.empty() || lk.rings[0].empty() || lk.name.empty()) continue; V2 c{0, 0}; for (auto& q : lk.rings[0]) c = c + q; c = c * (1.0 / lk.rings[0].size());
+      if (Geo::depthAt(c.x, c.z).depth > 0) add(lk.name, c, 4);
+    }
+    return out;
+  }
   Dictionary chart_overlays(double x0, double z0, double x1, double z1, double span) {
     Dictionary d; Array snd, haz, aids;
     auto inV = [&](V2 p) { return p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1; };
@@ -1113,8 +1198,8 @@ class LfxGame : public RefCounted {
     n = std::max(2, std::min(24, n));
     PackedFloat32Array w; w.resize(n * n * 2);
     for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
-      Env::Wind q = Env::windAt(cx + (i / (n - 1.0) - 0.5) * span, cz + (j / (n - 1.0) - 0.5) * span, t);
-      w[(j * n + i) * 2] = (float)q.twd; w[(j * n + i) * 2 + 1] = (float)(q.tws / KN);
+      double gx = cx + (i / (n - 1.0) - 0.5) * span, gz = cz + (j / (n - 1.0) - 0.5) * span; Env::Wind q = Env::windAt(gx, gz, t);
+      w[(j * n + i) * 2] = (float)q.twd; w[(j * n + i) * 2 + 1] = Geo::depthAt(gx, gz).depth < 0 ? -1.0f : (float)(q.tws / KN);   // -1: on land (no patch, no arrow)
     }
     d["wind"] = w; d["wind_n"] = n; d["wind_mean"] = Env::meanWindAt(cx, cz, t).tws / KN;
     Array boats;
