@@ -9,6 +9,7 @@ using namespace lfx;
 int main(int argc, char** argv) {
   Geo::load(dataPath("world.json")); Depth::load(dataPath("depth")); Env::init(); loadPolars(dataPath("polars.json"));
   int bad = 0;
+  if (std::getenv("LFX_PORTS_ONLY")) { for (size_t i = 0; i < Geo::ports.size(); i++) { Geo::regionFor((int)i); const Port& p = Geo::ports[i]; auto d = Geo::depthAt(p.lx, p.lz); if (d.depth < 1.0) printf("port %s launch depth %.1f\n", p.name.c_str(), d.depth); } printf("ports checked\n"); return 0; }
   for (size_t i = 0; i < Geo::ports.size(); i++) { Geo::regionFor((int)i); const Port& p = Geo::ports[i]; auto d = Geo::depthAt(p.lx, p.lz); if (d.depth < 1.0) { printf("port %s launch depth %.1f\n", p.name.c_str(), d.depth); bad++; } }
   static const char* WORLD_RACES[] = {"newport_bermuda", "annapolis_newport", "block_island", "chicago_mackinac", "bayview_mackinac"};
   for (auto& r : distanceRaces()) {

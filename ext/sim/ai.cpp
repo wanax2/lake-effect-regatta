@@ -310,6 +310,15 @@ void AIController::navTo(V2 T, double layMargin, bool allowShiftTacks) {
   } else {
     mode = "reach"; useTwa = false; baseHdgDeg = brg; planSide = rel > 0 ? -1 : 1;  // mark to the right of the wind = port... TWA sign
     planSide = w180(twdS - brg) >= 0 ? 1 : -1;
+    // Reaching off to a target past the layline can mean tacking (a boat that was kept from tacking on the layline by
+    // the boat beside her sails on beyond it, and then the target bears abaft the beam). That is still a tack, and
+    // rule 13 still applies: wait for room as the beat does, close-hauled on the tack we are on.
+    if (planSide != b->tack() && std::fabs(w180(brg - twdS)) < 90 && !b->tacking && !maneuverClear(brg) && !shallow(twdS - b->tack() * upA, std::max(60.0, b->u * 25))) {
+      int tk = b->tack(); mode = "beat"; useTwa = true; planSide = tk; wantTwa = tk * upA; baseHdgDeg = twdS - tk * upA; reason = "Waiting for room to tack";
+      if (waitTackT < 0) waitTackT = now;
+      if (now - waitTackT > 3) targetSpeed = std::max(0.8, b->u * 0.7);   // let the boat beside draw ahead so we can tack behind her
+      waitTackLast = now;
+    } else
     // keep clear of shoals by bending the course
     if (shallow(brg, std::max(80.0, b->u * 30))) for (double o : {15.0, -15.0, 30.0, -30.0, 50.0, -50.0}) if (!shallow(brg + o, std::max(80.0, b->u * 30)) && std::fabs(w180(brg + o - twdS)) > upA) { baseHdgDeg = brg + o; break; }
   }
@@ -388,7 +397,6 @@ void AIController::roundPlan(const Leg& leg, const Mark& m, bool& active) {
     // in the dirty air of the boats ahead), she overstands the next approach: 6 degrees more for each failed fetch.
     if (layLeg != R.leg) { layLeg = R.leg; layExtra = 0; layFailT = -1e9; }
     double lay = std::max(P.up, polar(b->spec->id, twsS / KN + 2.5).up) + (b->spec->isCat() ? 3.0 : 0.0) + clampd(leeAvg, 1, 8) * 0.8 + 1 + (1 - std::min(1.0, skill)) * 2 + layExtra;
-    if (playShifts && sim->t - devPosT < 300 && sim->t - devNegT < 300) { double far = clampd((d - loa * 6) / (loa * 12), 0, 1), dm = w180(meanTwd - twdS); lay -= at * far * (at > 0 ? std::min(0.0, dm) : std::max(0.0, dm)); }   // far out: by the less kind of the wind now and its mean
     double hA = twdS - at * lay; V2 dA{std::sin(hA * D2R), -std::cos(hA * D2R)};   // course made good on the approach tack
     V2 rel{b->x - pass.x, b->z - pass.z};
     double along = dot(rel, dA);                              // < 0: still before the pass point
@@ -414,6 +422,9 @@ void AIController::roundPlan(const Leg& leg, const Mark& m, bool& active) {
       mode = "beat"; useTwa = true; planSide = -at; wantTwa = -at * P.up; baseHdgDeg = twdS - wantTwa;
       if (!maneuverClear(baseHdgDeg) || d < rp * 1.3) { planSide = at; wantTwa = at * P.up; baseHdgDeg = twdS - wantTwa; }
       reason = "Below the layline: two tacks to fetch the mark";
+      // (never onto the shore: if the tack we chose runs into shoal water and the other does not, take the other)
+      double la = std::max(50.0, b->u * 20);
+      if (shallow(baseHdgDeg, la) && !shallow(twdS + planSide * P.up, la)) { planSide = -planSide; wantTwa = planSide * P.up; baseHdgDeg = twdS - wantTwa; reason = "Shoal water ahead: tack"; }
       if (sim->t - layFailT > 45) layExtra = std::min(18.0, layExtra + 6);   // once per failed approach
       layFailT = sim->t;
     } else if (b->tack() != at && along > -loa * 5 - 15) {

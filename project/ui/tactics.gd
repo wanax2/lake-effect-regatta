@@ -253,7 +253,8 @@ func _draw() -> void :
 		for k in lines.size(): _txt(Vector2(size.x / 2, top_inset + 46 + k * 26), lines[k], 16, Color("ffe9a8"), 1, true, true)
 	elif not me.is_empty() and d.has("fav") and not me.finished:
 		var m: float = d.fav; var up2: bool = d.up; var turn: = "tack" if up2 else "gybe"; var lay: int = d.get("lay", 0); var s: String
-		if lay > 0: s = "Laying the mark"
+		if d.has("fav_text"): s = d.fav_text
+		elif lay > 0: s = "Laying the mark"
 		elif lay < 0: s = "On the layline: %s for the mark" % turn
 		elif absf(m) < 4.0: s = "Wind near its average"
 		elif up2: s = ("Lifted %d deg" % int(round(m))) if m > 0.0 else ("Headed %d deg - tack" % int(round( - m)))

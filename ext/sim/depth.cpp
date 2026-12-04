@@ -141,6 +141,9 @@ bool surveyed(double x, double z, const std::string& lakeName, double& h, bool& 
   if (e != NODATA) {
     src = 1;
     if (e > 0) { double l = llAt(x, z); land = true; known = l != NODATA && l > 0; h = known ? l / 10 : 0; return true; }
+    // A charted depth of nothing at all: the chart's drying areas, and islands whose land the chart left as a 0 m
+    // depth area (the Toronto Islands). Where the lake survey has land there too, it is land.
+    if (e > -0.5) { double l = llAt(x, z); if (l != NODATA && l >= 0) { land = true; known = l > 0; h = l / 10; return true; } }
     land = false; known = true; h = e / 10; return true;
   }
   for (auto& ts : extra) {
@@ -149,7 +152,9 @@ bool surveyed(double x, double z, const std::string& lakeName, double& h, bool& 
   }
   if (!lakeName.empty() && lakeName != "Lake Ontario" && lakeName != "Lake Erie") return false;
   double l = llAt(x, z);
-  if (l != NODATA) { src = 2; h = l / 10; land = l > 0; known = true; return true; }
+  // (the lake survey gives water as negative decimetres; exactly 0 is ground it did not measure: land - the Toronto
+  //  Islands are 0 in it, and with no other chart there they used to be a 5 cm deep lagoon)
+  if (l != NODATA) { src = 2; h = l / 10; land = l >= 0; known = l > 0; return true; }
   return false;
 }
 

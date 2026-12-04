@@ -256,12 +256,21 @@ class LfxGame : public RefCounted {
   // Is the player on the better tack (upwind) or gybe (downwind)? margin > 0: yes, by that many degrees.
   //   Between the laylines it is the shift that decides: the wind against its recent average. Upwind the lifted tack is
   //   the better one; downwind the headed gybe is. lay = +1 when this tack already fetches the mark, -1 when the other does.
+  int trendPref = 0; double trendDeg = 0;   // set by favoured(): the tack toward a wind that keeps turning (+1 starboard)
   bool favoured(const Boat& b, bool& up, double& margin, int* lay = nullptr) {
     V2 T; if (lay) *lay = 0;
     if (!sim->course || !b.race.started || b.race.finished || !legTarget(b, T)) return false;
     double twd = b.twdW, brg = std::atan2(T.x - b.x, -(T.z - b.z)) * R2D; up = std::fabs(w180(brg - twd)) < 90;
     double shift = wavOn ? w180(twd - std::atan2(wavX, wavZ) * R2D) : 0; int s = b.tack();
     margin = (up ? 1 : -1) * s * shift;
+    // A wind that keeps turning one way (sea breeze, persistent shift) turns the rule over: upwind the tack to be on is
+    // the one heading toward the side it is turning to, even though that tack is the headed one. The game knows the
+    // pattern, so the score uses where the wind is going over the next five minutes.
+    trendPref = 0;
+    if (up && (Env::S.pattern == 3 || Env::S.pattern == 5)) {
+      double tr = Env::patternShift(sim->t + 300) - Env::patternShift(sim->t);
+      if (std::fabs(tr) > 2) { trendPref = tr > 0 ? -1 : 1; trendDeg = tr; margin = (s == trendPref ? 1 : -1) * std::max(5.0, std::fabs(tr)); }
+    }
     Polar pol = polar(b.spec->id, std::max(2.0, b.twsW / KN)); double ang = up ? pol.up : std::min(pol.dn, 165.0);
     // which side of each layline the mark lies: positive = the mark is inside (to leeward of) that tack's course, so it cannot be fetched yet
     auto need = [&](int tk) { return -(up ? 1 : -1) * tk * w180(twd - tk * ang - brg); };
@@ -341,10 +350,13 @@ class LfxGame : public RefCounted {
       L.push_back(S8(ds.startDelay < 0 ? std::string("You did not start") : ds.startDelay <= 3 && ds.startSpeed > 0.8 ? std::string("A sharp start: on time and at speed") :
                      ds.startDelay <= 3 ? std::string("On time, but slow: sheet in sooner so you hit the line at full speed") : std::string("Late: hold closer to the line and pull the trigger earlier")));
     }
-    if (up >= 0) L.push_back(S8(fv("Upwind you were on the lifted tack %.0f%% of the time (%d tacks)", up, ds.tacks)));
+    bool persist = Env::S.pattern == 3 || Env::S.pattern == 5;
+    if (up >= 0) L.push_back(S8(persist ? fv("Upwind you were heading toward the new wind %.0f%% of the time (%d tacks)", up, ds.tacks) : fv("Upwind you were on the lifted tack %.0f%% of the time (%d tacks)", up, ds.tacks)));
     if (dn >= 0) L.push_back(S8(fv("Downwind you were on the better gybe %.0f%% of the time (%d gybes)", dn, ds.gybes)));
     double main = focus == "down" ? dn : focus == "start" ? -1 : up;
-    if (main >= 0) L.push_back(S8(main >= 80 ? std::string("Sharp: you were on the right side of the shifts nearly all the time") : main >= 60 ? std::string("Good: a few shifts got away - tack (or gybe) a little sooner") :
+    if (main >= 0 && persist && focus == "up") L.push_back(S8(main >= 75 ? std::string("Sharp: you went toward the new wind early and stayed with it") : main >= 55 ? std::string("Good: you found the new wind, but a little late - commit to that side as soon as the turn shows") :
+                                  std::string("Keep at it: when the wind keeps turning one way, the lifted tack is a trap - head toward the side it is turning to")));
+    else if (main >= 0) L.push_back(S8(main >= 80 ? std::string("Sharp: you were on the right side of the shifts nearly all the time") : main >= 60 ? std::string("Good: a few shifts got away - tack (or gybe) a little sooner") :
                                   std::string("Keep at it: when the other ") + (focus == "down" ? "gybe" : "tack") + " points closer to the mark, change over"));
     for (auto& o : sim->boats) if (!o->isPlayer && o->race.finished && b.race.finished && sim->boats.size() == 2) {
       double dt = b.race.finishT - o->race.finishT; L.push_back(S8(dt <= 0 ? fv("You beat the coach boat by %.0f s", -dt) : fv("The coach boat finished %.0f s ahead", dt)));
@@ -364,6 +376,14 @@ class LfxGame : public RefCounted {
     const char* turn = up ? "tack" : "gybe";
     if (lay > 0) ds.cue = fv("You are laying the mark on this %s: sail for it", turn);
     else if (lay < 0) ds.cue = fv("You have reached the layline: %s for the mark", turn);
+    else if (trendPref != 0) {
+      // (the drill does not say which way the wind will go: the cue waits until the shift so far shows it)
+      double sofar = wavOn ? w180(b.twdW - sim->cfg.twd) : 0; bool seen = std::fabs(sofar) >= 5 && (sofar > 0) == (trendDeg > 0);
+      const char* side = trendPref < 0 ? "right" : "left"; const char* way = trendDeg > 0 ? "veering (turning right)" : "backing (turning left)";
+      if (!seen) ds.cue = "Watch the wind: is it swinging back and forth, or turning one way?";
+      else if (m < 0) ds.cue = fv("The wind keeps %s: tack and head %s, toward the new wind", way, side);
+      else ds.cue = fv("The wind keeps %s: keep heading %s, toward the new wind", way, side);
+    }
     else if (m <= -4) ds.cue = up ? fv("Headed %.0f degrees: tack", -m) : fv("Lifted %.0f degrees: gybe", -m);
     else if (m >= 4) ds.cue = up ? fv("Lifted %.0f degrees: stay on this tack", m) : fv("Headed %.0f degrees: stay on this gybe", m);
     else ds.cue = "Wind near its average: either " + std::string(turn) + " will do";
@@ -1222,6 +1242,7 @@ class LfxGame : public RefCounted {
     d["pairs"] = pairs;
     bool up = true; double m = 0;
     int lay = 0; if (favoured(b, up, m, &lay)) { d["fav"] = m; d["up"] = up; d["lay"] = lay; }
+    if (trendPref != 0 && lay == 0 && !ds.cue.empty()) d["fav_text"] = S8(ds.cue);   // a wind turning one way: say so, not "headed"
     if (sit.on && drillOn) { d["cue"] = S8(sit.done ? std::string("Done") : std::string(drillOn->tip)); d["sit"] = true; }
     if (c && b.race.started && !b.race.finished && b.race.leg < (int)c->legs.size()) {
       const Leg& leg = c->legs[b.race.leg];
