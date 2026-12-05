@@ -17,6 +17,7 @@
 #include <fstream>
 #include <map>
 #include <set>
+#include <deque>
 
 namespace lfxg {
 using namespace lfx;
@@ -388,6 +389,43 @@ class LfxGame : public RefCounted {
     else if (m >= 4) ds.cue = up ? fv("Lifted %.0f degrees: stay on this tack", m) : fv("Headed %.0f degrees: stay on this gybe", m);
     else ds.cue = "Wind near its average: either " + std::string(turn) + " will do";
   }
+  // ---- your tacks and gybes: was each one a good call on the wind? ----
+  // Every second the favoured-tack margin is sampled; when the player settles on a new tack or gybe, the sample from
+  // just before the turn says whether it was a header (good), a layline (good), a lift given away (poor), or about even.
+  //   kind 0 good (header / the better gybe), 1 layline, 2 even, 3 poor (left a lift), 4 at a mark (not scored)
+  struct TurnEv { double rc, x, z, margin; bool up; int kind; };
+  struct MSample { double rc, m; int lay, leg; bool up, ok; };
+  std::vector<TurnEv> turns; std::deque<MSample> msHist; int turnLastTack = 0; double turnSampleT = -1e9;
+  void turnTrack() {
+    if (!sim || !sim->course || sit.on) return; Boat& b = *sim->player; double rc = sim->raceClock();
+    if (!b.race.started || b.race.finished) { turnLastTack = 0; msHist.clear(); return; }
+    if (rc - turnSampleT >= 1) {
+      turnSampleT = rc; bool up = true; double m = 0; int lay = 0; int keepTP = trendPref; double keepTD = trendDeg;
+      bool ok = favoured(b, up, m, &lay); trendPref = keepTP; trendDeg = keepTD;
+      msHist.push_back({rc, m, lay, b.race.leg, up, ok}); while (msHist.size() > 40) msHist.pop_front();
+    }
+    int tk = b.tack(); double ta = std::fabs(b.twa()) * R2D;
+    if (ta >= 165 || b.tacking) return;                 // (dead downwind the wind flicks from quarter to quarter)
+    if (turnLastTack != 0 && tk != turnLastTack) {
+      // the plan just before the turn began: the newest sample at least 6 s old
+      const MSample* q = nullptr; for (auto& m : msHist) if (m.rc <= rc - 6) q = &m;
+      TurnEv e{rc, b.x, b.z, q ? q->m : 0, q ? q->up : true, 4};
+      bool nearMark = false; for (auto& mk : sim->course->marks) if (mk.r > 0 && std::hypot(mk.x - b.x, mk.z - b.z) < b.spec->loa * 6 + 30) nearMark = true;
+      if (q && q->ok && q->leg == b.race.leg && !nearMark) e.kind = q->lay < 0 ? 1 : q->m <= -4 ? 0 : q->m >= 4 ? 3 : 2;
+      turns.push_back(e);
+    }
+    turnLastTack = tk;
+  }
+  Array turnLines() {
+    Array L; int n[5] = {0, 0, 0, 0, 0}, up = 0, dn = 0;
+    for (auto& e : turns) { if (e.kind == 4) continue; n[e.kind]++; (e.up ? up : dn)++; }
+    int scored = n[0] + n[1] + n[2] + n[3]; if (scored == 0) return L;
+    std::string w = up && dn ? "tacks and gybes" : up ? (up == 1 ? "tack" : "tacks") : (dn == 1 ? "gybe" : "gybes");
+    L.push_back(S8(fv("Your %d %s away from the marks: %d on a shift the right way, %d at a layline, %d about even, %d giving away a lift.", scored, w.c_str(), n[0], n[1], n[2], n[3])));
+    if (n[3] > 0) L.push_back(S8(std::string("A tack or gybe that gives away a lift costs ground twice: the turn itself, and the worse heading after it. Review race shows each one on the chart.")));
+    else if (n[0] + n[1] == scored) L.push_back(S8(std::string("Every one of them was a good call on the wind.")));
+    return L;
+  }
   struct Review { double rc0 = 0, dt = 2, next = -1e18; int n = 0; std::vector<std::vector<float>> xzp; std::vector<double> twd; void clear() { rc0 = 0; dt = 2; next = -1e18; n = 0; xzp.clear(); twd.clear(); } } rev;
   void recordReview() {
     if (!sim || !sim->course) return; double rc = sim->raceClock(); if (rc < -60) return;
@@ -556,7 +594,7 @@ class LfxGame : public RefCounted {
     lastCfg = c; haveLast = true;
     Boat& p = *sim->player; if (!p.ai) p.ai = new AIController(&p, sim.get(), 1.0);
     assistSide = p.tack(); coachText.clear(); seasonScored = false;
-    timeScale = 1; autopilot = mc.aiWatch; hasHold = false; man.on = false; manualTrimT = -1e9; acc = 0; shoalT = -99; aLastT = aLt = -1; rev.clear();
+    timeScale = 1; autopilot = mc.aiWatch; hasHold = false; man.on = false; manualTrimT = -1e9; acc = 0; shoalT = -99; aLastT = aLt = -1; rev.clear(); turns.clear(); msHist.clear(); turnLastTack = 0; turnSampleT = -1e9;
     drillOn = mc.mode == "drill" && findDrill(mc.drill) ? findDrill(mc.drill) : nullptr; ds = DrillStats(); wavOn = false; sit = Sit(); sit.on = drillOn && std::string(drillOn->focus) == "sit";
     if (drillOn) toast(std::string("Drill: ") + drillOn->title + ". " + drillOn->tip);
     inSteer = inSheet = inJib = inHike = inCtl = 0;
@@ -884,7 +922,7 @@ class LfxGame : public RefCounted {
       acc = 0;
     }
     recordReview();
-    windTrack(dt * timeScale); drillTrack(dt * timeScale);
+    windTrack(dt * timeScale); drillTrack(dt * timeScale); turnTrack();
     for (auto& e : sim->events) { Dictionary d; d["type"] = S8(e.type); d["flag"] = e.flag; ev.push_back(d); }
     sim->events.clear();
     if (sim->messages.size() > 200) sim->messages.erase(sim->messages.begin(), sim->messages.end() - 60);
@@ -1102,6 +1140,7 @@ class LfxGame : public RefCounted {
     if (sim->cfg.mode == "trial") sub = sim->newBest ? "New personal best - your ghost will race you next time." : (!sim->ghost.empty() ? "Your best is " + fmtTime(sim->ghostTime) + "." : "");
     else { int lk = Geo::lakeAt(b.x, b.z); sub = (lk >= 0 && lk < (int)Geo::lakes.size() ? Geo::lakes[lk].name : std::string("")) + "  -  " + b.spec->name + "  -  " + fmt("%.0f kn", sim->cfg.tws); }
     if (drillOn) r["drill"] = drillReport();
+    if (!sit.on) r["notes"] = turnLines();
     if (drillOn && sit.on) { title = !sit.done ? "Still sailing" : sit.good ? "Well sailed" : "Have another go"; sub = "Rules situation"; }
     r["title"] = S8(title); r["sub"] = S8(sub); r["team"] = S8(sim->teamResult); r["mixed"] = mixed; r["place"] = myPlace; r["code"] = S8(myCode); r["new_best"] = sim->newBest;
     Array dec; for (auto& in : sim->incidents) if (in.heard && in.protested && !in.decision.empty() && in.decision != "Umpire penalty") dec.push_back(S8("Jury: " + in.decision));
@@ -1206,6 +1245,8 @@ class LfxGame : public RefCounted {
       q["x"] = x; q["z"] = z; q["psi"] = p; boats.push_back(q);
     }
     d["boats"] = boats;
+    Array tv; for (auto& e : turns) { Dictionary q; q["rc"] = e.rc; q["x"] = e.x; q["z"] = e.z; q["kind"] = e.kind; q["up"] = e.up; q["margin"] = e.margin; tv.push_back(q); }
+    d["turns"] = tv;
     return d;
   }
   // What the top-down tactics view draws beyond chart_race: every boat with its sail, the wind over the area as a grid,

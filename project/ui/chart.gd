@@ -136,6 +136,27 @@ func _draw_review(sc: float) -> void :
 				if absf(q.x - c.x) < 62.0 and absf(q.y - c.y) < 13.0: clear = false;break
 			if me or clear: placed.push_back(c);_txt(c + Vector2(7, -16), "You" if me else String(b.sail), 12, col, 0, true)
 
+# your tacks and gybes so far, as marks on your track: green a good call on the wind (a header, or the layline), grey
+# about even, red one that gave away a lift; small and pale at the marks, where the course decides
+const TURN_COLS: = [Color("1f9d4c"), Color("1f9d4c"), Color("8a8f94"), Color("d0262b"), Color(0.4, 0.4, 0.4, 0.5)]
+const TURN_TAGS: = ["shift", "layline", "even", "lift lost", ""]
+func _draw_turns() -> void :
+	var tv: Array = review.get("turns", [])
+	if tv.is_empty(): return
+	for e in tv:
+		if float(e.rc) > review_t: continue
+		var p: = _p(e.x, e.z); var k: int = e.kind; var c: Color = TURN_COLS[k]
+		var r: = 4.0 if k == 4 else 6.5
+		draw_circle(p, r + 1.5, Color(1, 1, 1, 0.9) if k != 4 else Color(1, 1, 1, 0.4));draw_circle(p, r, c)
+		if k != 4 and span < 6000.0: _txt(p + Vector2(9, -7), TURN_TAGS[k], 11, c.darkened(0.25), 0, true)
+	var o: = Vector2(14, 44)
+	draw_style_box(T.box(Color(1, 1, 1, 0.85), 6, Color(0, 0, 0, 0.2), 1, 0), Rect2(o, Vector2(300, 52)))
+	_txt(o + Vector2(10, 6), "Your tacks and gybes:", 12, Color("1b2a36"), 0, true)
+	var x: = 10.0
+	for k in [0, 2, 3]:
+		draw_circle(o + Vector2(x + 6, 36), 5.5, TURN_COLS[k]);_txt(o + Vector2(x + 15, 29), ["good call", "even", "gave away a lift"][[0, 2, 3].find(k)], 12, Color("1b2a36"))
+		x += 92.0 if k != 2 else 62.0
+
 func reset_view(distance_race: bool) -> void :
 	follow = true;span = 60000.0 if distance_race else 9000.0
 
@@ -259,7 +280,7 @@ func _draw() -> void :
 			var p: = _p(m.x, m.z)
 			if m.next and review.is_empty(): draw_circle(p, 8, Color("111111"))
 			draw_circle(p, 6.0 if m.next and review.is_empty() else 4.3, m.color)
-	if not review.is_empty(): _draw_review(sc)
+	if not review.is_empty(): _draw_review(sc);_draw_turns()
 	if race.has("boats"):
 		for o in (race.boats if review.is_empty() else []):
 			var s: float = maxf(5.0, float(o.loa) * sc); var psi: float = o.psi; var c: = _p(o.x, o.z)

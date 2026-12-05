@@ -59,6 +59,8 @@ func show_results(r: Dictionary) -> void :
 		v.add_child(T.label(dd.title, 18, T.ACC, true))
 		for ln in dd.lines:
 			var dl: = T.label(ln, 15, T.TXT);dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART;dl.custom_minimum_size = Vector2(760, 0);v.add_child(dl)
+	for ln in r.get("notes", []):
+		var nl: = T.label(ln, 14, T.DIM);nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART;nl.custom_minimum_size = Vector2(760, 0);v.add_child(nl)
 	var dec: Array = r.decisions
 	for k in mini(dec.size(), 3): v.add_child(T.label(dec[k], 14, T.WARN))
 	if r.pending: v.add_child(T.label("Protests will be heard when the fleet has finished.", 14, T.DIM))
