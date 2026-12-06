@@ -492,6 +492,7 @@ void Sim::step(double dt, const std::function<void(Boat&, double)>& input) {
     if ((b.race.finished || rx[b.id].excluded) && !b.isPlayer) { if (cfg.mode == "distance" || rx[b.id].excluded) b.ai->update(dt); b.mainSheet = std::max(b.mainSheet, 0.85); b.jibSheet = std::max(b.jibSheet, 0.85); b.kiteUp = false; }
     else if (b.isPlayer) { if (input) input(b, dt); }
     else b.ai->update(dt);
+    waveUnder(b);
     b.step(dt, Env::waveHs);
     groundCheck(b, dt);
     trackTack(b);
@@ -499,6 +500,16 @@ void Sim::step(double dt, const std::function<void(Boat&, double)>& input) {
   if (course) { collisions(dt); if (umpired || cfg.mode == "buoy") nearMisses(); raceLogic(dt); startChecks(raceClock()); committee(raceClock()); }
   sequence();
   if (trial && raceClock() >= 0 && !ps.race.finished && (recT < 0 || t - recT > 0.25)) { recT = t; record.push_back({(float)raceClock(), (float)ps.x, (float)ps.z, (float)ps.psi, (float)ps.phi, (float)ps.boomAngle}); }
+}
+// The sea surface under a boat: the same waves the renderer draws, sampled at the bow, the stern and either side
+// (over most of the waterline: waves much shorter than the boat average out along it).
+void Sim::waveUnder(Boat& b) {
+  if (Env::waveHs < 0.03 || b.capsized) { b.waveSx = b.waveSy = b.waveU = 0; return; }
+  const BoatSpec& S = *b.spec; V2 f = b.fwd(), s = b.stb(); double L = S.lwl * 0.42, B = std::max(0.5, S.bwl * 0.45);
+  double hB = Env::waveHeight(b.x + f.x * L, b.z + f.z * L, t), hS = Env::waveHeight(b.x - f.x * L, b.z - f.z * L, t);
+  double hP = Env::waveHeight(b.x - s.x * B, b.z - s.z * B, t), hR = Env::waveHeight(b.x + s.x * B, b.z + s.z * B, t);
+  b.waveSx = (hB - hS) / (2 * L); b.waveSy = (hR - hP) / (2 * B);
+  V2 o = Env::waveOrbital(b.x, b.z, t); b.waveU = o.x * f.x + o.z * f.z;
 }
 void Sim::groundCheck(Boat& b, double dt) {
   double draft = b.spec->draft;

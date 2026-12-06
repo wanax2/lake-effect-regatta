@@ -82,6 +82,7 @@ void setWaves(double hs, double lp, double travelDirDeg);
 // setWaves() keeps every component's phase continuous there.
 extern double waveRefX, waveRefZ, waveRefT;
 double waveHeight(double x, double z, double t);
+V2 waveOrbital(double x, double z, double t);   // horizontal water velocity at the surface under the waves (m/s)
 V2 currentAt(double x, double z);              // uses the last sim time passed to windAt()
 V2 currentAt(double x, double z, double t);    // Niagara River + (in the ocean) Gulf Stream, rings and tidal streams
 Sea seaStateAt(double x, double z, double U, double fetchM, double windFromDeg, double t);  // wind sea steepened by an opposing current

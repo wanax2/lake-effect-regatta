@@ -44,9 +44,20 @@ void fragment() {
 	// vegetated ground
 	vec3 grass = grass_col * (0.78 + 0.5 * n2) * (0.85 + 0.3 * n1);
 	grass = mix(grass, grass * vec3(1.12, 1.02, 0.72), smoothstep(0.55, 0.8, n4));       // drier sweeps
+	// open country is not one green: rough meadow goes yellow-green or blue-green in patches a few hundred metres across
+	grass *= mix(vec3(1.14, 1.05, 0.78), vec3(0.80, 0.94, 1.02), smoothstep(0.32, 0.68, texture(detail, p * 0.0023 + 0.61).r));
+	grass *= 0.80 + 0.32 * smoothstep(0.2, 0.8, texture(detail, p * 0.011 + 0.27).r);   // clumps and hollows a few tens of metres across
 	vec3 c = grass;
 	c = mix(c, lawn_col * (0.9 + 0.2 * n1), clamp(w_lawn, 0.0, 1.0));
-	c = mix(c, field_col * (0.80 + 0.4 * n2) * (0.92 + 0.16 * sin(p.x * 0.9 + p.y * 0.35 + n2 * 3.0) * fine), clamp(w_field, 0.0, 1.0));
+	// farmland as a patchwork of fields (a cell grid bent by noise): each field its own crop - hay, green crop, stubble,
+	// ploughed earth - with rows along it close in
+	vec2 fq = p / 140.0 + vec2(texture(detail, p * 0.0017).r, texture(detail, p * 0.0017 + 0.5).r) * 1.4;
+	vec2 fid = floor(fq), ff = fract(fq);
+	float fr = fract(sin(dot(fid, vec2(12.9898, 78.233))) * 43758.5453);
+	vec3 crop = fr < 0.30 ? field_col : (fr < 0.58 ? vec3(0.30, 0.40, 0.17) : (fr < 0.80 ? vec3(0.66, 0.60, 0.40) : vec3(0.40, 0.31, 0.22)));
+	float rows = 0.92 + 0.16 * sin(dot(p, fr < 0.5 ? vec2(0.9, 0.35) : vec2(-0.35, 0.9)) * 1.0 + n2 * 3.0) * fine;
+	float hedge = 1.0 - 0.25 * (1.0 - smoothstep(0.0, 0.03, min(min(ff.x, 1.0 - ff.x), min(ff.y, 1.0 - ff.y))));   // the field margins
+	c = mix(c, crop * (0.85 + 0.3 * n2) * rows * hedge, clamp(w_field, 0.0, 1.0));
 	vec3 woods = mix(floor_col, forest_col, max(canopy, 0.35 + 0.3 * n1)) * (0.70 + 0.6 * n2) * (0.82 + 0.36 * n3 * mix(1.0, 0.4, fine));
 	c = mix(c, woods, clamp(w_forest, 0.0, 1.0));
 	c = mix(c, paved_col * (0.85 + 0.3 * n1), clamp(w_paved, 0.0, 1.0));

@@ -171,6 +171,7 @@ class Sim {
   void placeSituation();
   void updateEnv(Boat& b, double dt, bool force);
   void groundCheck(Boat& b, double dt);
+  void waveUnder(Boat& b);
   void trackTack(Boat& b);
   void sequence();
   bool withinLine(const Boat& b) const;

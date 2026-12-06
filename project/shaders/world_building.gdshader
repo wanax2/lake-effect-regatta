@@ -31,26 +31,50 @@ void fragment() {
 	if (wall > 0.5) {
 		vec2 t = normalize(vec2(-nw.z, nw.x) + vec2(1e-5));
 		float u = dot(v_world.xz, t), v = v_world.y;
-		float tall = step(COLOR.r + 0.04, COLOR.b) * step(COLOR.r, 0.7);      // bluish = glassy tower: bigger panes
-		vec2 cellsz = mix(vec2(2.9, 3.2), vec2(1.9, 3.6), tall);
-		vec2 g = vec2(u, v - 0.6) / cellsz;
+		// each building gets its own facade, chosen from its colour (every building has its own shade of it)
+		float bid = hash21(floor(COLOR.rgb * 251.0).xy + floor(COLOR.b * 251.0) * 0.37);
+		float tall = step(COLOR.r + 0.04, COLOR.b) * step(COLOR.r, 0.7);      // bluish = glassy tower
+		// 0 punched windows (houses, flats), 1 ribbon windows (offices), 2 curtain wall (towers), 3 sheds (few, high windows)
+		float style = tall > 0.5 ? 2.0 : (bid < 0.52 ? 0.0 : (bid < 0.84 ? 1.0 : 3.0));
+		vec2 cellsz = style == 0.0 ? vec2(2.8 + bid * 0.9, 3.0) : (style == 1.0 ? vec2(1.6, 3.5) : (style == 2.0 ? vec2(1.5, 3.7) : vec2(6.0, 5.0)));
+		vec2 g = vec2(u, v - 0.4) / cellsz;
 		vec2 id = floor(g), f = fract(g);
-		vec2 half_w = mix(vec2(0.26, 0.24), vec2(0.44, 0.40), tall);
+		// the pane's half-size in cell units, and the frame round it
+		vec2 half_w = style == 0.0 ? vec2(0.22 + bid * 0.06, 0.25) : (style == 1.0 ? vec2(0.47, 0.22) : (style == 2.0 ? vec2(0.47, 0.46) : vec2(0.30, 0.10)));
+		float yc = style == 3.0 ? 0.80 : 0.55;
 		vec2 aa = fwidth(g) * 1.2 + 0.01;
-		float pane = smoothstep(half_w.x + aa.x, half_w.x - aa.x, abs(f.x - 0.5)) * smoothstep(half_w.y + aa.y, half_w.y - aa.y, abs(f.y - 0.52));
-		pane *= 1.0 - smoothstep(0.25, 0.6, max(aa.x, aa.y));        // far away the grid dissolves into the wall colour
+		vec2 d = abs(f - vec2(0.5, yc));
+		float pane = smoothstep(half_w.x + aa.x, half_w.x - aa.x, d.x) * smoothstep(half_w.y + aa.y, half_w.y - aa.y, d.y);
+		vec2 fr = half_w + vec2(0.035, 0.03) * vec2(cellsz.y / cellsz.x, 1.0);
+		float frame = smoothstep(fr.x + aa.x, fr.x - aa.x, d.x) * smoothstep(fr.y + aa.y, fr.y - aa.y, d.y) - pane;
+		// a sill under punched windows (and its shadow on the wall), the gaps between panes are the mullions
+		float sill = style == 0.0 ? smoothstep(aa.y, 0.0, abs(f.y - (yc - fr.y - 0.012)) - 0.012) * step(d.x, fr.x + 0.03) : 0.0;
+		float shade = style == 0.0 ? smoothstep(0.08, 0.0, (yc - fr.y - 0.02) - f.y) * step(f.y, yc - fr.y) * step(d.x, fr.x) : 0.0;
 		float far_mix = smoothstep(0.25, 0.6, max(aa.x, aa.y));
+		pane *= 1.0 - far_mix; frame *= 1.0 - far_mix; sill *= 1.0 - far_mix; shade *= 1.0 - far_mix;
 		float cover = half_w.x * half_w.y * 4.0;
 		float rnd = hash21(id + floor(dot(v_world.xz, vec2(0.013, 0.007))));
 		float lit = step(rnd, lit_share) * night;
-		vec3 glass = mix(vec3(0.035, 0.05, 0.065), vec3(0.10, 0.14, 0.18), n1 * 0.6);
+		// glass: dark, a touch of blue or green by building, and each pane catches the sky a little differently
+		vec3 tint = mix(vec3(0.03, 0.045, 0.06), vec3(0.03, 0.06, 0.055), step(0.5, fract(bid * 7.0)));
+		vec3 glass = tint * (0.8 + 0.6 * hash21(id + 1.3)) + vec3(0.04, 0.05, 0.06) * n1 * 0.6;
+		if (style == 2.0) glass = mix(vec3(0.05, 0.09, 0.12), vec3(0.08, 0.12, 0.14), hash21(id + 2.2));
+		// curtain walls and ribbon windows: a thin spandrel line at each floor slab
+		float slab = style >= 1.0 && style < 3.0 ? smoothstep(aa.y, 0.0, abs(f.y - 0.04) - 0.03) * (1.0 - far_mix) : 0.0;
+		vec3 frameCol = style == 2.0 ? vec3(0.16, 0.17, 0.18) : mix(vec3(0.82, 0.82, 0.80), base * 0.55, step(0.65, bid));
 		vec3 warm = mix(vec3(1.0, 0.72, 0.38), vec3(0.85, 0.90, 1.0), step(0.8, hash21(id + 3.7)));
+		// sheds: corrugated cladding, vertical ribs
+		if (style == 3.0) c *= 0.9 + 0.1 * smoothstep(0.0, 1.0, abs(fract(u * 1.6) - 0.5) * 2.0) * (1.0 - far_mix);
+		c = mix(c, frameCol, clamp(frame + sill, 0.0, 1.0));
+		c *= 1.0 - 0.35 * shade;
+		c = mix(c, base * 0.55, slab);
 		c = mix(c, glass, pane);
-		c = mix(c, mix(base, glass, cover * 0.8), far_mix * 0.9);
-		rough = mix(rough, 0.08, pane); spec = mix(spec, 0.7, pane);
+		c = mix(c, mix(base, glass, cover * (style == 2.0 ? 0.9 : 0.8)), far_mix * 0.95);
+		rough = mix(rough, mix(0.85, 0.3, cover), far_mix); spec = mix(spec, mix(0.3, 0.45, cover), far_mix);
+		rough = mix(rough, 0.14, pane); spec = mix(spec, 0.42, pane);   // (glass shows a dim sky, not a mirror: windows read dark from the street)
 		glow = warm * (pane * lit * (0.6 + 1.6 * hash21(id + 9.1)) + far_mix * night * lit_share * cover * 1.1 * step(hash21(id * 0.31 + 1.0), 0.75));
-		// a darker course at the foot of the wall and under the eaves
-		c *= 0.82 + 0.18 * smoothstep(0.0, 0.08, f.y) ;
+		// a darker course at the foot of each floor
+		c *= 0.9 + 0.1 * smoothstep(0.0, 0.06, f.y);
 	} else {
 		c = base * (0.80 + 0.40 * n1);          // roof
 		rough = 0.9;

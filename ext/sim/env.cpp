@@ -338,6 +338,10 @@ void setWaves(double hs, double lp, double dir) {
 double waveHeight(double x, double z, double t) {
   double h = 0; for (auto& c : comps) h += c.A * std::sin(c.k * (c.dx * x + c.dz * z) - c.w * t + c.ph); return h;
 }
+// (deep-water linear waves: the surface particles move with speed A w, forward under a crest, back under a trough)
+V2 waveOrbital(double x, double z, double t) {
+  V2 v{0, 0}; for (auto& c : comps) { double u = c.A * c.w * std::sin(c.k * (c.dx * x + c.dz * z) - c.w * t + c.ph); v.x += u * c.dx; v.z += u * c.dz; } return v;
+}
 static V2 oceanCurrent(double x, double z, double t);
 V2 currentAt(double x, double z) { return currentAt(x, z, lastT); }
 V2 currentAt(double x, double z, double t) {

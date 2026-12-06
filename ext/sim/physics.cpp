@@ -698,6 +698,25 @@ void Boat::step(double dt, double hs) {
     pitchT = ratio > 1.6 ? pitchT + dt : std::max(0.0, pitchT - dt);
     if (pitchT > 1.0) { capsized = true; pitchpoled = true; capsizeT = 0; phi = sgn(phi + 1e-6) * 85 * D2R; p = 0; kiteUp = false; pitchT = 0; }
   } else pitchT = std::max(0.0, pitchT - dt);
+  // ---------------- the waves ----------------
+  // Surge: the weight component down the slope of the sea under the hull (the Froude-Krylov force, ~0.8 of it once
+  // the pressure is averaged over the hull's depth). On the face of a following sea it drives the boat forward: a boat
+  // already near the waves' speed is carried along - surfing. Upwind it alternately slows and helps.
+  // The orbital motion of the water moves with the wave; through-water speed u is what the hull feels, so the hull's
+  // resistance sees u while over the ground the boat also moves with the orbital velocity (in integratePos).
+  if (!capsized) {
+    surfF = -S.mass * GRAV * waveSx * 0.8;
+    FX += surfF;
+    // Roll: the hull rights itself toward the sea surface, not toward the horizontal: on a slope rising to starboard
+    // (+waveSy) the upright position is tilted the same way as a positive heel. Long waves roll a boat; waves short
+    // against the beam average out across it. 0.6: the pressure under a moving wave is less than the static slope says.
+    double stiff = GRAV * S.mass * clampd(S.gm, 0.2, S.isCat() ? 1.0 : 3.0);
+    MX += stiff * std::sin(std::atan(waveSy)) * 0.6;
+    // Yaw: on the face of a following sea the bow is held in slower water while the stern is pushed on: a boat
+    // running at an angle to the waves is turned beam-on to them (broaching), harder the steeper the face.
+    double wd = std::sin(twa());   // waves travel with the wind: sideways component across the boat
+    if (std::fabs(twa()) > 100 * D2R && waveSx < 0) MZ += -S.mass * GRAV * waveSx * S.lwl * 0.05 * wd * clampd(u / std::sqrt(GRAV * S.lwl), 0, 1.5);
+  } else surfF = 0;
   // ---------------- integrate surge/sway/yaw ----------------
   double mx = S.mass * (1 + S.addSurge), my = S.mass * (1 + S.addSway);
   double du = ((FX + my * v * r) / mx) * dt, dv = ((FY - mx * u * r) / my) * dt;
@@ -708,7 +727,7 @@ void Boat::step(double dt, double hs) {
 }
 void Boat::integratePos(double dt) {
   V2 f = fwd(), s = stb();
-  double vx = u * f.x + v * s.x + curX, vz = u * f.z + v * s.z + curZ;
+  double vx = u * f.x + v * s.x + curX + waveU * f.x, vz = u * f.z + v * s.z + curZ + waveU * f.z;
   x += vx * dt; z += vz * dt;
   double dpsi = r * dt; psi = wrapPi(psi + dpsi); headingTurn += dpsi;
   sog = std::hypot(vx, vz); cog = std::atan2(vx, -vz);
