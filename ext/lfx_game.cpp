@@ -257,6 +257,7 @@ class LfxGame : public RefCounted {
   // Is the player on the better tack (upwind) or gybe (downwind)? margin > 0: yes, by that many degrees.
   //   Between the laylines it is the shift that decides: the wind against its recent average. Upwind the lifted tack is
   //   the better one; downwind the headed gybe is. lay = +1 when this tack already fetches the mark, -1 when the other does.
+  double surfT = 0;                          // > 0 while the player is being carried by a wave (HUD)
   int trendPref = 0; double trendDeg = 0;   // set by favoured(): the tack toward a wind that keeps turning (+1 starboard)
   bool favoured(const Boat& b, bool& up, double& margin, int* lay = nullptr) {
     V2 T; if (lay) *lay = 0;
@@ -923,6 +924,8 @@ class LfxGame : public RefCounted {
     }
     recordReview();
     windTrack(dt * timeScale); drillTrack(dt * timeScale); turnTrack();
+    { Boat& pb = *sim->player; bool on = !pb.capsized && pb.surfF > 0.035 * pb.spec->mass * 9.81 && std::fabs(pb.twa()) > 100 * D2R && pb.u > 1.5;   // riding the face of a wave
+      surfT = on ? std::min(1.0, surfT + dt * timeScale * 2.5) : std::max(0.0, surfT - dt * timeScale * 0.8); }
     for (auto& e : sim->events) { Dictionary d; d["type"] = S8(e.type); d["flag"] = e.flag; ev.push_back(d); }
     sim->events.clear();
     if (sim->messages.size() > 200) sim->messages.erase(sim->messages.begin(), sim->messages.end() - 60);
@@ -983,6 +986,7 @@ class LfxGame : public RefCounted {
     double pbsp = polarSpeed(Sp.id, tws, std::fabs(twa)), pct = pbsp > 0.3 ? b.u / KN / pbsp * 100 : 0;
     Polar pol = polar(Sp.id, std::max(2.0, tws));
     h["mode"] = S8(sim->cfg.mode); h["time"] = sim->t; h["warp"] = timeScale;
+    h["surf"] = surfT > 0.35;
     h["speed"] = b.u / KN; h["target_pct"] = pct; h["vmg"] = vmg; h["vmg_label"] = S8(vmgL); h["heading"] = S8(pad3(b.hdgDeg()));
     h["twa"] = twa; h["tws"] = tws; h["twd"] = wrap360(b.twdW); h["heel"] = std::fabs(b.phi * R2D); h["depth"] = b.depth;
     h["shoal"] = b.depth >= 0 && b.depth < Sp.draft + 1.5;

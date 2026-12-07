@@ -110,9 +110,14 @@ void fragment() {
 	// capillary ripples: three layers drifting downwind
 	vec2 drift = wind_dir * sim_time;
 	vec2 r1 = texture(ripple_a, wxz * 0.21 - drift * 0.09).xy * 2.0 - 1.0;
-	vec2 r2 = texture(ripple_b, wxz * 0.047 - drift * 0.05 + 0.37).xy * 2.0 - 1.0;
+	// The two coarse layers repeat every 21 m and 91 m, which from a masthead or a hill showed as a grid across the lake.
+	// Each is now two copies of itself at unlike scales and a turned angle, cross-faded by a slow noise, so no one
+	// repeat runs on for long.
+	float mixw = smoothstep(0.35, 0.65, texture(foam_noise, wxz * 0.0037 + 0.21).r);
+	const mat2 turn = mat2(vec2(0.82, 0.57), vec2(-0.57, 0.82));
+	vec2 r2 = mix(texture(ripple_b, wxz * 0.047 - drift * 0.05 + 0.37).xy, texture(ripple_b, turn * wxz * 0.0393 - drift * 0.05 + 0.71).xy, mixw) * 2.0 - 1.0;
 	vec2 r3 = texture(ripple_a, wxz * 0.9 - drift * 0.22).xy * 2.0 - 1.0;
-	vec2 r4 = texture(ripple_b, wxz * 0.011 - drift * 0.012 + 0.11).xy * 2.0 - 1.0;
+	vec2 r4 = mix(texture(ripple_b, wxz * 0.011 - drift * 0.012 + 0.11).xy, texture(ripple_b, turn * wxz * 0.0083 - drift * 0.012 + 0.53).xy, 1.0 - mixw) * 2.0 - 1.0;
 	float close_in = 1.0 - smoothstep(6.0, 60.0, dist);
 	// ripples smaller than a pixel must not tilt the surface (far water would stop mirroring the sky): they fade out
 	// with the pixel's footprint on the water and come back as roughness instead

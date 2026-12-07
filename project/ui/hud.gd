@@ -62,7 +62,8 @@ func _draw() -> void :
 
 func _instruments(W: float) -> void :
 	var twa: float = h.twa; var dep: float = h.depth
-	var ins: = [["BOAT SPEED", "%.1f" % h.speed, "kn", T.TXT], ["TARGET", "%.0f" % h.target_pct, "%", T.TXT], [h.vmg_label, "%.1f" % h.vmg, "kn", T.TXT], 
+	var surf: bool = h.get("surf", false)
+	var ins: = [["SURFING" if surf else "BOAT SPEED", "%.1f" % h.speed, "kn", T.GOOD if surf else T.TXT], ["TARGET", "%.0f" % h.target_pct, "%", T.TXT], [h.vmg_label, "%.1f" % h.vmg, "kn", T.TXT], 
 		["HEADING", h.heading, "deg", T.TXT], ["TWA", "%.0f" % abs(twa), "S" if twa >= 0 else "P", T.GOOD if twa >= 0 else T.BAD], 
 		["TWS", "%.1f" % h.tws, "kn", T.TXT], ["HEEL", "%.0f" % h.heel, "deg", T.TXT], 
 		["DEPTH", ("%.1f" % dep if dep < 10 else "%.0f" % dep) if dep > 0 else "-", "m", T.BAD if h.shoal else T.TXT]]
