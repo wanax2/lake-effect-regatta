@@ -257,6 +257,8 @@ class LfxGame : public RefCounted {
   // Is the player on the better tack (upwind) or gybe (downwind)? margin > 0: yes, by that many degrees.
   //   Between the laylines it is the shift that decides: the wind against its recent average. Upwind the lifted tack is
   //   the better one; downwind the headed gybe is. lay = +1 when this tack already fetches the mark, -1 when the other does.
+  PackedFloat32Array tacWind; double tacWindAt = -1e18, tacWindSpan = 0, tacWindX = 0, tacWindZ = 0;   // tactics(): the wind grid and when / where it was made
+  double bendTipT = -1e9;
   double surfT = 0;                          // > 0 while the player is being carried by a wave (HUD)
   int trendPref = 0; double trendDeg = 0;   // set by favoured(): the tack toward a wind that keeps turning (+1 starboard)
   bool favoured(const Boat& b, bool& up, double& margin, int* lay = nullptr) {
@@ -417,10 +419,24 @@ class LfxGame : public RefCounted {
     }
     turnLastTack = tk;
   }
+  // where the player stood at each mark: place and seconds behind the first boat round it
+  String legLine() {
+    if (!sim || !sim->course || sim->boats.size() < 2) return String();
+    const auto& mine = sim->legT[sim->player->id]; if (mine.empty()) return String();
+    std::string out = "At the marks: ";
+    for (size_t k = 0; k < mine.size(); k++) {
+      int place = 1; double first = mine[k];
+      for (auto& o : sim->boats) { const auto& v = sim->legT[o->id]; if (o->isPlayer || v.size() <= k) continue; if (v[k] < mine[k]) place++; first = std::min(first, v[k]); }
+      bool fin = sim->player->race.finished && k + 1 == mine.size();
+      out += (k ? ",  " : "") + std::string(fin ? "finish " : "") + ordinal(place) + (mine[k] - first > 0.5 ? fv(" (+%.0f s)", mine[k] - first) : std::string(place == 1 ? " (leading)" : ""));
+    }
+    return S8(out + ".");
+  }
   Array turnLines() {
-    Array L; int n[5] = {0, 0, 0, 0, 0}, up = 0, dn = 0;
+    Array L; { String ll = legLine(); if (!ll.is_empty()) L.push_back(ll); } int n[5] = {0, 0, 0, 0, 0}, up = 0, dn = 0;
     for (auto& e : turns) { if (e.kind == 4) continue; n[e.kind]++; (e.up ? up : dn)++; }
     int scored = n[0] + n[1] + n[2] + n[3]; if (scored == 0) return L;
+    (void)0;
     std::string w = up && dn ? "tacks and gybes" : up ? (up == 1 ? "tack" : "tacks") : (dn == 1 ? "gybe" : "gybes");
     L.push_back(S8(fv("Your %d %s away from the marks: %d on a shift the right way, %d at a layline, %d about even, %d giving away a lift.", scored, w.c_str(), n[0], n[1], n[2], n[3])));
     if (n[3] > 0) L.push_back(S8(std::string("A tack or gybe that gives away a lift costs ground twice: the turn itself, and the worse heading after it. Review race shows each one on the chart.")));
@@ -924,6 +940,9 @@ class LfxGame : public RefCounted {
     }
     recordReview();
     windTrack(dt * timeScale); drillTrack(dt * timeScale); turnTrack();
+    if (sim->course && sim->player->race.started && !sim->player->race.finished && sim->bendAt(*sim->player) > 2.5 && sim->t - bendTipT > 90) {
+      bendTipT = sim->t; toast("Backwind: the boat close ahead to leeward is bending your wind (you are headed and slow). Tack away, or foot off for clear air.", "tip");
+    }
     { Boat& pb = *sim->player; bool on = !pb.capsized && pb.surfF > 0.035 * pb.spec->mass * 9.81 && std::fabs(pb.twa()) > 100 * D2R && pb.u > 1.5;   // riding the face of a wave
       surfT = on ? std::min(1.0, surfT + dt * timeScale * 2.5) : std::max(0.0, surfT - dt * timeScale * 0.8); }
     for (auto& e : sim->events) { Dictionary d; d["type"] = S8(e.type); d["flag"] = e.flag; ev.push_back(d); }
@@ -1261,11 +1280,17 @@ class LfxGame : public RefCounted {
     Boat& b = *sim->player; Course* c = sim->course.get(); double t = sim->t;
     d["time"] = t; d["twd"] = wrap360(b.twdW); d["tws"] = b.twsW / KN; d["axis"] = wrap360(sim->cfg.twd); d["racing"] = c != nullptr; d["clock"] = c ? sim->raceClock() : 0.0;
     n = std::max(2, std::min(24, n));
-    PackedFloat32Array w; w.resize(n * n * 2);
-    for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
-      double gx = cx + (i / (n - 1.0) - 0.5) * span, gz = cz + (j / (n - 1.0) - 0.5) * span; Env::Wind q = Env::windAt(gx, gz, t);
-      w[(j * n + i) * 2] = (float)q.twd; w[(j * n + i) * 2 + 1] = Geo::depthAt(gx, gz).depth < 0 ? -1.0f : (float)(q.tws / KN);   // -1: on land (no patch, no arrow)
+    // The wind grid costs about a millisecond (441 wind and depth look-ups), so it is refreshed five times a second,
+    // not every frame; the view moves a metre or two in between, which a 70 m grid does not show.
+    PackedFloat32Array& w = tacWind; double wall = nowMs();
+    if (w.size() != n * n * 2 || wall - tacWindAt > 200 || std::fabs(span - tacWindSpan) > 1e-6 || std::hypot(cx - tacWindX, cz - tacWindZ) > span * 0.02) {
+      w.resize(n * n * 2); tacWindAt = wall; tacWindSpan = span; tacWindX = cx; tacWindZ = cz;
+      for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
+        double gx = cx + (i / (n - 1.0) - 0.5) * span, gz = cz + (j / (n - 1.0) - 0.5) * span; Env::Wind q = Env::windAt(gx, gz, t);
+        w[(j * n + i) * 2] = (float)q.twd; w[(j * n + i) * 2 + 1] = Geo::depthAt(gx, gz).depth < 0 ? -1.0f : (float)(q.tws / KN);   // -1: on land (no patch, no arrow)
+      }
     }
+    d["wind_x"] = tacWindX; d["wind_z"] = tacWindZ;
     d["wind"] = w; d["wind_n"] = n; d["wind_mean"] = Env::meanWindAt(cx, cz, t).tws / KN;
     Array boats;
     for (auto& o : sim->boats) {

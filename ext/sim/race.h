@@ -156,7 +156,9 @@ class Sim {
   void playerTakePenalty();                // voluntary penalty turns (or a scoring penalty)
   void retire(Boat& b);
   bool inTriangle(const Boat& b) const;    // bow inside the triangle formed by the start line ends and the first mark
-  double shadowAt(const Boat& b) const;    // wind reduction (0..1) from other boats' sails upwind (dirty air)
+  double shadowAt(const Boat& b) const;
+  double bendAt(const Boat& b) const;       // degrees the wind at b is headed by a boat close ahead and to leeward (backwind, the lee-bow effect)
+  std::vector<std::vector<double>> legT;   // by boat id: the race clock at each mark rounded, then at the finish    // wind reduction (0..1) from other boats' sails upwind (dirty air)
   const BoatSpec* spec; const Port* port;
   // time trial ghost
   bool trial = false, newBest = false; std::string ghostKey; std::vector<GhostSample> ghost, record; double ghostTime = 0; double recT = -1;

@@ -129,6 +129,7 @@ func tick(r: Dictionary) -> void :
 		var g: = span * 0.1;req_c = Vector2(round(cx / g) * g, round(cz / g) * g);req_span = cover * 1.3
 		var pre: Image = game.chart_request(3, req_c.x, req_c.y, req_span, 760)
 		var hw: = req_span * 0.5;labels = game.map_labels(req_c.x - hw, req_c.y - hw, req_c.x + hw, req_c.y + hw, span)
+		labels.sort_custom( func(a, b): return int(LABEL_ORDER.get(int(a.kind), 9)) < int(LABEL_ORDER.get(int(b.kind), 9)))   # (once, not every frame)
 		if pre != null and tex == null: tex = ImageTexture.create_from_image(pre);tex_c = req_c;tex_span = req_span
 	var img: Image = game.chart_work(3, 4.0)
 	if img != null: tex = ImageTexture.create_from_image(img);tex_c = req_c;tex_span = req_span
@@ -271,7 +272,7 @@ func _draw_wind(sc: float) -> void :
 	pts.resize(n * n);cols.resize(n * n)
 	for j in n:
 		for i in n:
-			var wq: = Vector2(cx + (i / (n - 1.0) - 0.5) * cover, cz + (j / (n - 1.0) - 0.5) * cover)
+			var wq: = Vector2(float(d.get("wind_x", cx)) + (i / (n - 1.0) - 0.5) * cover, float(d.get("wind_z", cz)) + (j / (n - 1.0) - 0.5) * cover)
 			wp[j * n + i] = wq;ok[j * n + i] = 1 if _depth(wq) > 2.0 else 0
 			pts[j * n + i] = _p(wq.x, wq.y) if ok[j * n + i] else Vector2.ZERO
 			var kn0: = w[(j * n + i) * 2 + 1]
@@ -344,7 +345,7 @@ func _tag(q: Dictionary, col: Color) -> void :
 const LABEL_ORDER: = {3: 0, 0: 1, 4: 2, 5: 3, 1: 4, 2: 5}
 func _draw_labels() -> void :
 	if labels.is_empty(): return
-	var order: = labels.duplicate();order.sort_custom( func(a, b): return int(LABEL_ORDER.get(int(a.kind), 9)) < int(LABEL_ORDER.get(int(b.kind), 9)))
+	var order: = labels
 	var put: Array[Rect2] = []; var seen: = {}
 	for q in order:
 		var kind: int = q.kind; var name_: String = q.name

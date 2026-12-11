@@ -259,7 +259,7 @@ void AIController::navTo(V2 T, double layMargin, bool allowShiftTacks) {
     }
     // dirty air: sitting in another boat's wind shadow for a while, tack away for clear air if we are free to
     double dtAI = clampd(now - dirtyLast, 0, 0.5); dirtyLast = now;
-    if (b->race.started && sim->shadowAt(*b) > 0.07) dirtyT += dtAI; else dirtyT = std::max(0.0, dirtyT - 2 * dtAI);
+    if (b->race.started && (sim->shadowAt(*b) > 0.07 || sim->bendAt(*b) > 3.5)) dirtyT += dtAI; else dirtyT = std::max(0.0, dirtyT - 2 * dtAI);
     if (!carry && s == b->tack() && allowShiftTacks && canManeuver && dist > loa * 14 && dirtyT > 8 + (1 - std::min(1.0, skill)) * 10 && (sgn(rel) == s || std::fabs(rel) < upA * 0.5)) { s = -s; reason = "Dirty air: tack for a clear lane"; }
     if (s != b->tack()) dirtyT = 0;
     // first beat: the fleet does not all go one way; some boats have picked the right-hand side and tack onto port

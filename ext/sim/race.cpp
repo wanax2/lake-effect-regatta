@@ -376,7 +376,7 @@ Sim::Sim(const SimConfig& c) : cfg(c) {
     boats.push_back(std::move(b));
   }
   player = boats[0].get();
-  rx.assign(boats.size(), RaceExtra());
+  rx.assign(boats.size(), RaceExtra()); legT.assign(boats.size(), {});
   startFlag = cfg.startFlag.empty() ? "P" : cfg.startFlag;
   umpired = match || team || !cfg.protests;
   if (match || team) {  // sides: the player's team is blue (match racing: the player is yellow, entering at the port end)
@@ -475,7 +475,7 @@ void Sim::updateEnv(Boat& b, double dt, bool force) {
     V2 c = Env::currentAt(b.x, b.z, t); b.curX = c.x; b.curZ = c.z;
     if (b.isPlayer || force) { V2 up = upVec(w.twd); b.fetchM = Geo::fetch(b.x, b.z, up.x, up.z); Env::Sea s = Env::seaStateAt(b.x, b.z, w.tws * b.shore, b.fetchM, w.twd, t); b.seaHs = s.hs; b.seaLp = s.lp; b.hasSea = true; }
   }
-  b.setWind(w.tws * b.shore * (course ? 1 - shadowAt(b) : 1.0), w.twd); b.gust = w.gust;
+  b.setWind(w.tws * b.shore * (course ? 1 - shadowAt(b) : 1.0), w.twd - (course ? b.tack() * bendAt(b) : 0.0)); b.gust = w.gust;
 }
 void Sim::step(double dt, const std::function<void(Boat&, double)>& input) {
   t += dt;
@@ -727,10 +727,14 @@ double Sim::progressScore(Boat& b) {
 void Sim::advanceLeg(Boat& b) {
   RaceState& R = b.race; const Leg& leg = course->legs[R.leg];
   R.leg++; R.sweep = 0; R.hasPrevAng = false;
+  if (legT.size() != boats.size()) legT.assign(boats.size(), {});
+  legT[b.id].push_back(raceClock());
   if (b.isPlayer) { msg(leg.name + " rounded - " + course->legs[R.leg].name + " next", "good"); events.push_back({"mark"}); }
 }
 void Sim::finishBoat(Boat& b) {
   RaceState& R = b.race; R.finished = true; R.finishT = raceClock();
+  if (legT.size() != boats.size()) legT.assign(boats.size(), {});
+  legT[b.id].push_back(R.finishT);
   R.corrected = R.finishT * (cfg.mixed ? handicapFactor(*b.spec) : 1.0);
   int place = 0; for (auto& o : boats) if (o->race.finished) place++;
   R.place = place;
@@ -1033,6 +1037,24 @@ double Sim::shadowAt(const Boat& b) const {
     red = 1 - (1 - red) * (1 - clampd(0.3 * f * std::min(1.5, area), 0, 0.45));
   }
   return red;
+}
+// Backwind. A sail turns the air it works in: close to windward of a boat, and from abeam of her back to her quarter,
+// the wind is bent aft - a header for a boat sailing there on the same tack. It is why a boat tucked just ahead and to
+// leeward (the "lee-bow" position) squeezes out the boat on her windward hip. A few degrees at one length, gone by three.
+double Sim::bendAt(const Boat& b) const {
+  if (std::fabs(b.twa()) > 75 * D2R || b.capsized || !b.race.started) return 0;   // (not in the pre-start line-up: boats sit side by side there by design)
+  double bend = 0; int tk = b.tack();
+  for (auto& op : boats) {
+    const Boat& o = *op; if (&o == &b || o.capsized || o.tack() != tk || std::fabs(o.twa()) > 75 * D2R || o.u < 0.5 || !o.race.started) continue;
+    double L = o.spec->loa, dx = b.x - o.x, dz = b.z - o.z, d2 = dx * dx + dz * dz;
+    if (d2 > 10.24 * L * L) continue;
+    V2 f = o.fwd(), s = o.stb(); double fa = (dx * f.x + dz * f.z) / L, wa = (dx * s.x + dz * s.z) * tk / L;   // lengths ahead of her, lengths to windward of her
+    if (wa < 0.25 || fa > 0.6 || fa < -3) continue;
+    double g = smooth(0.6, -0.2, fa) * smooth(-3.0, -1.6, fa), fall = std::max(0.0, 1 - std::sqrt(d2) / (3.2 * L));
+    double area = std::sqrt(std::max(0.1, (o.spec->main.area + o.spec->jib.area) / std::max(1.0, b.spec->main.area + b.spec->jib.area)));
+    bend = std::max(bend, 4.5 * g * fall * std::min(1.3, area));
+  }
+  return bend;
 }
 std::vector<ScoreRow> Sim::scores() {
   std::vector<ScoreRow> rows; int n = (int)boats.size();
