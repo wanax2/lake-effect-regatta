@@ -398,7 +398,7 @@ class LfxGame : public RefCounted {
   //   kind 0 good (header / the better gybe), 1 layline, 2 even, 3 poor (left a lift), 4 at a mark (not scored)
   struct TurnEv { double rc, x, z, margin; bool up; int kind; };
   struct MSample { double rc, m; int lay, leg; bool up, ok; };
-  std::vector<TurnEv> turns; std::deque<MSample> msHist; int turnLastTack = 0; double turnSampleT = -1e9;
+  std::vector<TurnEv> turns; std::deque<MSample> msHist; int turnLastTack = 0, turnPending = -1; double turnSampleT = -1e9;
   void turnTrack() {
     if (!sim || !sim->course || sit.on) return; Boat& b = *sim->player; double rc = sim->raceClock();
     if (!b.race.started || b.race.finished) { turnLastTack = 0; msHist.clear(); return; }
@@ -406,6 +406,8 @@ class LfxGame : public RefCounted {
       turnSampleT = rc; bool up = true; double m = 0; int lay = 0; int keepTP = trendPref; double keepTD = trendDeg;
       bool ok = favoured(b, up, m, &lay); trendPref = keepTP; trendDeg = keepTD;
       msHist.push_back({rc, m, lay, b.race.leg, up, ok}); while (msHist.size() > 40) msHist.pop_front();
+      // a turn that left the boat laying the mark was a layline call, whatever the shift said a few seconds earlier
+      if (turnPending >= 0 && turnPending < (int)turns.size() && ok) { TurnEv& e = turns[turnPending]; if (lay > 0 && e.kind != 4 && rc - e.rc < 12) e.kind = 1; if (rc - e.rc >= 3) turnPending = -1; }
     }
     int tk = b.tack(); double ta = std::fabs(b.twa()) * R2D;
     if (ta >= 165 || b.tacking) return;                 // (dead downwind the wind flicks from quarter to quarter)
@@ -414,8 +416,12 @@ class LfxGame : public RefCounted {
       const MSample* q = nullptr; for (auto& m : msHist) if (m.rc <= rc - 6) q = &m;
       TurnEv e{rc, b.x, b.z, q ? q->m : 0, q ? q->up : true, 4};
       bool nearMark = false; for (auto& mk : sim->course->marks) if (mk.r > 0 && std::hypot(mk.x - b.x, mk.z - b.z) < b.spec->loa * 6 + 30) nearMark = true;
-      if (q && q->ok && q->leg == b.race.leg && !nearMark) e.kind = q->lay < 0 ? 1 : q->m <= -4 ? 0 : q->m >= 4 ? 3 : 2;
-      turns.push_back(e);
+      if (q && q->ok && q->leg == b.race.leg && !nearMark) {
+        e.kind = q->lay < 0 ? 1 : q->m <= -4 ? 0 : q->m >= 4 ? 3 : 2;
+        // (the layline is reached during the last seconds before the helm goes down: any look in that time counts)
+        for (auto& m : msHist) if (m.rc >= rc - 16 && m.ok && m.leg == b.race.leg && m.lay < 0) e.kind = 1;
+      }
+      turns.push_back(e); turnPending = (int)turns.size() - 1;
     }
     turnLastTack = tk;
   }
@@ -611,7 +617,7 @@ class LfxGame : public RefCounted {
     lastCfg = c; haveLast = true;
     Boat& p = *sim->player; if (!p.ai) p.ai = new AIController(&p, sim.get(), 1.0);
     assistSide = p.tack(); coachText.clear(); seasonScored = false;
-    timeScale = 1; autopilot = mc.aiWatch; hasHold = false; man.on = false; manualTrimT = -1e9; acc = 0; shoalT = -99; aLastT = aLt = -1; rev.clear(); turns.clear(); msHist.clear(); turnLastTack = 0; turnSampleT = -1e9;
+    timeScale = 1; autopilot = mc.aiWatch; hasHold = false; man.on = false; manualTrimT = -1e9; acc = 0; shoalT = -99; aLastT = aLt = -1; rev.clear(); turns.clear(); msHist.clear(); turnLastTack = 0; turnPending = -1; turnSampleT = -1e9;
     drillOn = mc.mode == "drill" && findDrill(mc.drill) ? findDrill(mc.drill) : nullptr; ds = DrillStats(); wavOn = false; sit = Sit(); sit.on = drillOn && std::string(drillOn->focus) == "sit";
     if (drillOn) toast(std::string("Drill: ") + drillOn->title + ". " + drillOn->tip);
     inSteer = inSheet = inJib = inHike = inCtl = 0;
