@@ -233,7 +233,7 @@ void AIController::navTo(V2 T, double layMargin, bool allowShiftTacks) {
     if (playShifts && now - devPosT < 300 && now - devNegT < 300) { double far = clampd((dist - loa * 6) / (loa * 12), 0, 1), dm = w180(meanTwd - twdS); rel -= far * (s > 0 ? std::max(0.0, dm) : std::min(0.0, dm)); }
     // a tack chosen for a shift or for clear air is carried through: without this the next look at the plan, a moment
     // later and before the helm has put the boat about, saw "just manoeuvred" and went back to the old tack
-    bool carry = turnTo != 0 && turnTo != s && now - turnT < 9, sticky = false;
+    bool carry = turnTo != 0 && turnTo != s && now - turnT < clampd(5 + 9 / std::max(0.4, b->u), 9, 28), sticky = false;   // (a slow boat takes longer to come round)
     if (!carry) turnTo = 0;
     if (carry) { s = turnTo; reason = turnWhy; }
     else if (s > 0 && rel >= upCog - 0.5 + over - 1) { s = -1; reason = "On the port layline: tack"; }
@@ -252,7 +252,10 @@ void AIController::navTo(V2 T, double layMargin, bool allowShiftTacks) {
       // leaves it to the laylines. A header also has to last a few seconds: a puff's flick is not a shift.
       bool swinging = now - devPosT < 300 && now - devNegT < 300;
       double dth = clampd(now - hdrLast, 0, 1.0); hdrLast = now;
-      hdrT = header > thr && swinging ? hdrT + dth : 0;
+      // In a drifter the wind's direction wanders more than it shifts, and a boat without way on cannot carry a tack:
+      // every try leaves her head to wind. Shifts are played only with a real breeze and the boat moving well.
+      bool way = twsS > 2.3 && b->u > 0.6 * P.vUp;
+      hdrT = header > thr && swinging && way ? hdrT + dth : 0;
       // tack on a header unless that would sail us toward the layline we just left
       // (and only with open water round her: a tack in a pack of boats means crossings, and crossings mean fouls)
       if (hdrT > 3 && std::fabs(rel) < upA * 0.75 && clearOfOthers(loa * 7 + 15)) { s = -s; sticky = true; hdrT = 0; reason = "Headed: tack onto the lifted tack"; }
@@ -291,7 +294,7 @@ void AIController::navTo(V2 T, double layMargin, bool allowShiftTacks) {
     mode = "run";
     double off = 180 - dnA, relDn = w180(rel - 180), over = 1 + (1 - std::min(1.0, skill)) * 4;
     // on starboard gybe (heading twd - dnA, rel -dnA) the mark drifts toward rel +dnA; gybe when it bears along the other gybe
-    bool carry = turnTo != 0 && turnTo != s && now - turnT < 9, sticky = false;
+    bool carry = turnTo != 0 && turnTo != s && now - turnT < clampd(5 + 9 / std::max(0.4, b->u), 9, 28), sticky = false;   // (a slow boat takes longer to come round)
     if (!carry) turnTo = 0;
     if (carry) { s = turnTo; reason = turnWhy; }
     else if (s > 0 && relDn >= off - over && relDn > 0) { s = -1; reason = "On the gybe layline: gybe"; }
@@ -299,7 +302,7 @@ void AIController::navTo(V2 T, double layMargin, bool allowShiftTacks) {
     else if (allowShiftTacks && canManeuver && dist > loa * 12) {
       double lifted = s * w180(twdS - meanTwd), thr = 6 + (1 - std::min(1.0, skill)) * 12;  // downwind: gybe on a lift (headed by the other gybe)
       if (!playShifts) { if (lifted > thr && std::fabs(relDn) < off * 0.7) { s = -s; reason = "Lifted downwind: gybe"; } }
-      else if (lifted > thr && now - devPosT < 300 && now - devNegT < 300 && std::fabs(relDn) < off * 0.7 && clearOfOthers(loa * 7 + 15)) { s = -s; sticky = true; reason = "Lifted downwind: gybe"; }
+      else if (lifted > thr && twsS > 2.3 && now - devPosT < 300 && now - devNegT < 300 && std::fabs(relDn) < off * 0.7 && clearOfOthers(loa * 7 + 15)) { s = -s; sticky = true; reason = "Lifted downwind: gybe"; }
     }
     bool forced = false;
     if (holdSide) s = b->tack();
@@ -380,7 +383,11 @@ void AIController::roundPlan(const Leg& leg, const Mark& m, bool& active) {
     // (far enough to come back on the layline with way on - about ten lengths - not the 176 m a Laser used to retreat,
     // which made a spoiled rounding cost five minutes; and give up on the muddle a little sooner)
     double clearR = std::max(45.0, loa * 10) + zone;
-    if (!rzEscape && rzT > 65 + loa * 5) { rzEscape = true; }
+    // (in a drifter everything takes longer: a boat making half a knot needs minutes to cross the zone, and giving up
+    //  after the usual time sent her away and back for the rest of the race. The patience grows as her speed falls
+    //  below what she does in 10 knots of wind.)
+    double slow = clampd(polarSpeed(b->spec->id, 10, P.up) * KN / std::max(0.3, P.vUp), 1, 8);
+    if (!rzEscape && rzT > (65 + loa * 5) * slow) { rzEscape = true; }
     if (rzEscape) {
       if (d > clearR) { rzEscape = false; rzT = 0; }
       else {

@@ -32,7 +32,7 @@ int main(int argc, char** argv) {
     if (only && std::strcmp(only, c.boat)) continue;
     int seed0 = std::getenv("LFX_SEED0") ? std::atoi(std::getenv("LFX_SEED0")) : 0;
     for (int seed = seed0; seed < seed0 + seeds; seed++) {
-      SimConfig cfg; cfg.port = c.port; cfg.boat = c.boat; cfg.fleet = std::getenv("LFX_SOLO") ? 0 : c.fleet; cfg.tws = c.tws; cfg.twd = 200 + seed * 37; cfg.laps = 2; cfg.courseScale = 0.8; cfg.mode = "buoy";
+      SimConfig cfg; cfg.port = std::getenv("LFX_PORT") ? std::atoi(std::getenv("LFX_PORT")) : c.port; cfg.boat = c.boat; cfg.fleet = std::getenv("LFX_SOLO") ? 0 : c.fleet; cfg.tws = std::getenv("LFX_TWS") ? std::atof(std::getenv("LFX_TWS")) : c.tws; cfg.twd = 200 + seed * 37; cfg.laps = 2; cfg.courseScale = 0.8; cfg.mode = "buoy";
       cfg.seqLen = boatSpec(c.boat).isDinghy() || boatSpec(c.boat).isCat() ? 120 : 180; cfg.skill = 0.8;
       cfg.aiShifts = !std::getenv("LFX_NOSHIFT");
       Sim sim(cfg);
