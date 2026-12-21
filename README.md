@@ -9,7 +9,7 @@ Status: alpha. Each tagged commit (`alpha4` ... ) is a build that was played.
 ## What is in it
 
 - Buoy races, a season, distance races, time trials, match and team racing, free sailing.
-- 72 venues; dinghies, keelboats, big boats, offshore boats and multihulls, scored one-design or on handicap
+- 73 venues; dinghies, keelboats, big boats, offshore boats and multihulls, scored one-design or on handicap
   (PHRF / Portsmouth).
 - Racing rules with penalties, protests and a hearing.
 - A sailing school: lessons on how a race works, the right-of-way rules and tactics, with questions, drills and
@@ -40,6 +40,8 @@ Game data (in the release zip, not in this repository):
   License (ODbL) 1.0 - https://www.openstreetmap.org/copyright
 - World shorelines: GSHHG. World bathymetry: Natural Earth.
 - Land elevation: USGS elevation data and SRTM30_PLUS.
+- Terrain for the wind model, and the shoreline and land cover of Messalonskee Lake: Copernicus DEM GLO-30, (c) DLR e.V.
+  2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA.
 
 Code:
 

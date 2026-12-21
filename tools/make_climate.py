@@ -74,6 +74,15 @@ R.append(dict(id="lakegeorge", name="Lake George", lakes=["Lake George"], bbox=[
   dirs=M(*[(30,3,2,3,38,8,5,11)]*12), water=[1, .5, 1, 4, 10, 17, 22, 23, 19, 13, 7, 3], air=[-4, -2, 3, 13, 20, 24, 27, 26, 21, 14, 6, -1],
   fog=[.03, .03, .04, .05, .05, .05, .05, .07, .09, .08, .05, .03], storm=[0, 0, .02, .04, .09, .15, .18, .15, .08, .03, .01, 0],
   fronts=[2, 2, 2, 1.8, 1.5, 1.2, 1.0, 1.1, 1.4, 1.8, 2.2, 2.1], gale=[.03]*12))
+# Messalonskee Lake (Snow Pond), central Maine: Augusta State Airport wind statistics (16 km south: light, N-NW in the cold
+# months, S-SW on summer afternoons), NWS normals for Augusta, Maine IFW lake survey (surface 74 F in summer; ice until April).
+R.append(dict(id="mainelakes", name="Central Maine lakes", lakes=["Messalonskee Lake"], bbox=[44.3, 44.7, -70.0, -69.6],
+  spd=[10, 10, 10, 10, 9.5, 8.5, 8, 7.5, 8, 9, 9.5, 10], gust=[1.5] * 12,
+  dirs=M((22,8,3,3,8,12,16,28),(22,8,3,3,8,12,16,28),(20,9,4,4,10,13,15,25),(16,9,5,6,14,16,14,20),(12,8,5,8,19,20,13,15),(9,6,4,8,22,24,13,14),
+         (8,5,4,8,23,26,13,13),(9,6,4,8,22,25,13,13),(12,7,4,7,19,21,14,16),(16,8,4,5,14,17,15,21),(20,8,3,4,10,14,16,25),(22,8,3,3,8,12,16,28)),
+  water=[0.5, 0.5, 0.5, 3, 11, 18, 23, 23.5, 19, 13, 7, 2], air=[-2, 0, 5, 12, 19, 24, 27, 26, 21, 14, 7, 1],
+  fog=[.03, .03, .04, .05, .05, .05, .05, .07, .09, .08, .05, .03], storm=[0, 0, .01, .03, .08, .14, .17, .14, .07, .02, .01, 0],
+  fronts=[2, 2, 2, 1.8, 1.5, 1.2, 1.0, 1.1, 1.4, 1.8, 2.2, 2.1], gale=[.03] * 12))
 R.append(dict(id="simcoe", name="Lake Simcoe", lakes=["Lake Simcoe"], bbox=[44.1, 44.65, -79.7, -79.1],
   spd=[15, 14, 13, 12, 10.5, 9.5, 9, 9, 10.5, 12, 14, 15], gust=[1.4]*12,
   dirs=M(*[(8,6,6,7,13,22,22,16)]*12), water=[1, .5, 1, 4, 11, 18, 22, 23, 19, 13, 7, 3], air=[-5, -4, 2, 11, 19, 24, 27, 25, 21, 13, 5, -2],
@@ -347,6 +356,7 @@ W("singapore", "Singapore Strait", ["Singapore"], 1.265, 103.83,
   [0] * 12, [.01, .01, .01, .01, .02, .03, .03, .03, .02, .01, .01, .01], r=0.5)
 
 sources = [
+  "Augusta State Airport (Maine) monthly wind statistics, USDA ARS climate parameter file me1460549, and NWS Gray normals for Augusta: https://www.weather.gov/media/gyx/climo/AUGNormal.pdf",
   "NOAA NDBC station climatic summaries (45012, 45135, 45005, 45142, 45007, 45002, 45008, 45003, 44097, 44017, 44025, 44009, 41048): https://www.ndbc.noaa.gov/",
   "Grimsby buoy statistics (W Lake Ontario, annual W 276 deg / 9 kn): https://www.windfinder.com/windstatistics/grimsby_ontario",
   "GLERL long-term average surface water temperature (per lake, daily): https://apps.glerl.noaa.gov/erddap/info/glerlLTAvgTemp/index.html",

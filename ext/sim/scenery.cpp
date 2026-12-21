@@ -105,6 +105,7 @@ bool load(int portIdx) {
   }
   if (J.contains("names")) for (auto& nm : J["names"]) named.push_back({nm[0].get<std::string>(), W(nm[1].get<double>(), nm[2].get<double>())});
   gHalf = std::min(6000.0, std::max(800.0, ext + 60));
+  if (J.contains("half")) gHalf = clampd(J["half"].get<double>(), 800.0, 9000.0);   // a venue mapped by land cover alone says how far it reaches
   // land-use raster (largest polygons first so parks inside residential areas win)
   luN = (int)std::ceil(2 * gHalf / LU_CELL); luGrid.assign((size_t)luN * luN, 0);
   struct LP { int cls; std::vector<V2> p; double a; };

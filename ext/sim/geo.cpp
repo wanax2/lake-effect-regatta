@@ -326,7 +326,7 @@ const char* srcName(int s) {
 
 // ======================= whole-world regions =======================
 namespace W {
-struct LakeInfo { std::string name; double area = 0, maxDepth = 20, depthL = 1000; };
+struct LakeInfo { std::string name; double area = 0, maxDepth = 20, depthL = 1000, bank = 4, rise = 50, riseDist = 6000; };
 static bool loaded = false; static std::string dir;
 static std::vector<LakeInfo> lakes;
 struct TileIdx { uint32_t off, clen, rlen; };
@@ -405,7 +405,7 @@ static bool load(const std::string& d) {
   try {
     dir = d;
     json I = json::parse(readFile(d + "/index.json"));
-    for (auto& l : I["lakes"]) { LakeInfo L; L.name = l["name"]; L.area = l.value("area", 0.0); L.maxDepth = l.value("maxDepth", 20.0); L.depthL = l.value("depthL", 1000.0); lakes.push_back(L); }
+    for (auto& l : I["lakes"]) { LakeInfo L; L.name = l["name"]; L.area = l.value("area", 0.0); L.maxDepth = l.value("maxDepth", 20.0); L.depthL = l.value("depthL", 1000.0); L.bank = l.value("bank", 4.0); L.rise = l.value("rise", 50.0); L.riseDist = l.value("riseDist", 6000.0); lakes.push_back(L); }
     auto& b = I["bathy"]; blon0 = b["lon0"]; blat0 = b["lat0"]; bdlon = b["dlon"]; bdlat = b["dlat"];
     if (I.contains("grids")) for (auto& j : I["grids"]) {
       DGrid g; g.file = j["file"]; g.elev = j.value("kind", std::string("depth")) == "elev"; g.src = j.value("src", 0); g.res = j.value("res", 1000.0);
@@ -499,7 +499,7 @@ static void buildWorldRegion(double latc, double lonc, double R, const std::stri
     bool small = I.name == "Lake" && I.area < 25;
     if ((small || lakes.size() >= 250) && smallLake >= 0) idx = smallLake;
     else {
-      Lake L; L.name = small ? "Lake" : I.name; L.maxDepth = I.maxDepth; L.depthL = I.depthL; L.bank = 4; L.rise = 50; L.riseDist = 6000;
+      Lake L; L.name = small ? "Lake" : I.name; L.maxDepth = I.maxDepth; L.depthL = I.depthL; L.bank = I.bank; L.rise = I.rise; L.riseDist = I.riseDist;
       idx = (int)lakes.size(); lakes.push_back(L); if (small) smallLake = idx;
     }
     lakeLocal[wid] = idx; return idx;

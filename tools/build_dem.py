@@ -5,15 +5,17 @@
 #     z0 ~ 0.15 * 2*sd(high-pass), log-coded in 8 bits (0.0002 .. 2 m)
 # Source: Copernicus DEM GLO-30, https://copernicus-dem-30m.s3.amazonaws.com/ (ESA / DLR / Airbus, Copernicus licence)
 # Usage: python3 tools/build_dem.py [cache_dir]      (tile list from tools/dem_tiles.py)
+#        python3 tools/build_dem.py <cache_dir> 44,-70 ...   adds or replaces just those tiles (LFX_DEM_OUT=<dir> writes there)
 import os, sys, subprocess, urllib.request, json, math
 import numpy as np, tifffile
 from scipy import ndimage
 from PIL import Image
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 cache = sys.argv[1] if len(sys.argv) > 1 else '/tmp/T/dem'
-os.makedirs(cache, exist_ok=True); out = os.path.join(root, 'data/dem'); os.makedirs(out, exist_ok=True)
-tiles = [tuple(map(int, l.split())) for l in subprocess.check_output([sys.executable, os.path.join(root, 'tools/dem_tiles.py')]).decode().split('\n') if l.strip()]
-if len(sys.argv) > 2: tiles = [tuple(map(int, t.split(','))) for t in sys.argv[2:]]   # e.g. 42,-77
+os.makedirs(cache, exist_ok=True); out = os.environ.get('LFX_DEM_OUT') or os.path.join(root, 'data/dem'); os.makedirs(out, exist_ok=True)
+some = len(sys.argv) > 2
+if some: tiles = [tuple(map(int, t.split(','))) for t in sys.argv[2:]]   # e.g. 42,-77
+else: tiles = [tuple(map(int, l.split())) for l in subprocess.check_output([sys.executable, os.path.join(root, 'tools/dem_tiles.py')]).decode().split('\n') if l.strip()]
 F = 4; Z0MIN, Z0MAX = 0.0002, 2.0
 def name(la, lo): return 'Copernicus_DSM_COG_10_%s%02d_00_%s%03d_00_DEM' % ('N' if la >= 0 else 'S', abs(la), 'E' if lo >= 0 else 'W', abs(lo))
 index = []
@@ -51,6 +53,9 @@ for la, lo in tiles:
     index.append({'tag': tag, 'lat': la, 'lon': lo, 'w': w2, 'h': h2})
     if far.all(): print(tag, 'no water nearby: skipped'); index.pop(); os.remove(os.path.join(out, tag + '_h.png')); os.remove(os.path.join(out, tag + '_z.png')); continue
     print(tag, w2, h2, '%.0f..%.0f m' % (surf.min(), surf.max()), 'z0 median %.3f' % float(np.median(z0)), flush=True)
+ip = os.path.join(out, 'index.json')
+if some and os.path.exists(ip):   # keep the tiles that were not rebuilt
+    done = set(t['tag'] for t in index); index = sorted([t for t in json.load(open(ip))['tiles'] if t['tag'] not in done] + index, key=lambda t: (t['lat'], t['lon']))
 json.dump({'note': 'Copernicus DEM GLO-30 (DSM: ground + trees + buildings), resampled to 4 arc-seconds by tools/build_dem.py. Height PNG: uint16 (h+100)*2 (0 = no data, far from water) m above EGM2008; z0 PNG: 0.0002*(1e4)^(v/255) m.',
            'attribution': 'Copernicus DEM - GLO-30, (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.',
            'source': 'https://copernicus-dem-30m.s3.amazonaws.com/', 'cellArcSec': 4, 'tiles': index}, open(os.path.join(out, 'index.json'), 'w'), indent=0)

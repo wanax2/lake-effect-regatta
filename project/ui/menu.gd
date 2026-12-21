@@ -95,7 +95,7 @@ static func region(p: Dictionary) -> String:
 	if lake in ["Lake Ontario", "Lake Erie"]: return lake
 	if lake in ["Cayuga Lake", "Seneca Lake", "Keuka Lake", "Canandaigua Lake", "Skaneateles Lake", "Owasco Lake"]: return "Finger Lakes"
 	if lake in ["Lake Michigan", "Lake Huron"]: return "Lakes Michigan and Huron"
-	if not p.world: return "Other inland lakes"
+	if not p.world or lake in ["Messalonskee Lake"]: return "Other inland lakes"
 	if lon > 90.0 or lon < -140.0 and lat < 0.0: return "Asia, Australia, New Zealand"
 	if lon < -100.0: return "Pacific coast and Hawaii"
 	if lat < 0.0 or lon > -20.0 and lat < 30.0: return "South America and Africa"
