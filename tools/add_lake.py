@@ -3,8 +3,8 @@
 Everything comes from the Copernicus GLO-30 tile that covers it (the same source as data/dem):
   * shoreline and islands: the tile's water-body mask (WBM, 1 arc-second), smoothed and traced; the lake is the
     connected water at its own surface height in the DSM. Neighbouring water bodies are added as plain "Lake".
-  * depth grid: there is no open digital survey of the lake bed, so depth is modelled from the distance to the
-    shore and scaled to the published maximum and mean depth (Maine IFW lake survey). It is NOT a survey.
+  * depth grid: from the soundings listed with the lake (read off the Maine IFW lake survey map), interpolated; a lake
+    without soundings gets a depth modelled from the distance to shore and scaled to its published maximum and mean.
   * land cover for the venue's scenery file: woods / open ground from the roughness of the DSM (tree canopy is
     rough at 30 m, fields are smooth), wetland where the ground lies within a metre of the lake level.
 Writes into <data>: world/coast.bin (tile patched), world/index.json (lake, port, grid, source name),
@@ -19,6 +19,31 @@ LAKE = dict(
     name='Messalonskee Lake', tile=(44, -70), seed=(44.475254, -69.791349),   # seed: a point on the lake (sample station 3)
     box=(44.33, 44.62, -69.98, -69.60),                                       # area whose water bodies are added
     max_depth=34.4, mean_depth=10.0,                                          # 113 ft / 33 ft (Maine IFW; Lakes of Maine)
+    # Soundings in feet read from the Maine IFW lake survey map (surveyed 1940, resurveyed 1963, revised 1989), placed by fitting the
+    # map's outline to the shoreline: good to about 150 m along the lake, better across it. The 6 ft one is the map's "submerged
+    # island", which gives no depth: an assumed shoal.
+    soundings=[(44.46614, -69.81299, 10), (44.46500, -69.81000, 32), (44.46444, -69.80779, 32), (44.46362, -69.80464, 31), (44.46263, -69.80272, 31),
+               (44.46178, -69.80020, 32), (44.46104, -69.79790, 31), (44.46017, -69.79590, 25), (44.46094, -69.82032, 10), (44.46018, -69.81870, 15),
+               (44.45936, -69.81658, 15), (44.45850, -69.81424, 18), (44.45763, -69.81243, 20), (44.45666, -69.81007, 22), (44.45563, -69.80799, 23),
+               (44.45472, -69.80603, 23), (44.45361, -69.80347, 23), (44.45268, -69.80179, 23), (44.45165, -69.79904, 22), (44.45066, -69.81608, 10),
+               (44.44974, -69.81331, 10), (44.44809, -69.80921, 10), (44.44695, -69.80648, 12), (44.44486, -69.80244, 14), (44.44481, -69.80235, 12),
+               (44.44514, -69.81439, 5), (44.44412, -69.81222, 6), (44.44281, -69.80974, 10), (44.44261, -69.80800, 6), (44.47384, -69.80678, 20),
+               (44.47287, -69.80515, 22), (44.47203, -69.80350, 31), (44.47154, -69.80174, 41), (44.47084, -69.79945, 40), (44.47004, -69.79775, 43),
+               (44.46913, -69.79591, 38), (44.46848, -69.79377, 32), (44.46762, -69.79174, 31), (44.46708, -69.79036, 31), (44.46639, -69.78828, 28),
+               (44.47949, -69.80039, 10), (44.47817, -69.79779, 30), (44.47739, -69.79536, 31), (44.47621, -69.79269, 44), (44.47458, -69.78714, 33),
+               (44.47304, -69.78357, 50), (44.47164, -69.78048, 15), (44.48608, -69.79572, 17), (44.48512, -69.79341, 60), (44.48353, -69.79094, 50),
+               (44.48279, -69.78856, 35), (44.48184, -69.78564, 44), (44.48086, -69.78296, 51), (44.48034, -69.78090, 36), (44.48957, -69.78711, 6),
+               (44.49326, -69.78927, 27), (44.49221, -69.78682, 52), (44.49156, -69.78517, 60), (44.49086, -69.78384, 61), (44.49002, -69.78186, 84),
+               (44.48924, -69.78006, 96), (44.48860, -69.77889, 58), (44.49775, -69.78525, 12), (44.49663, -69.78326, 45), (44.49561, -69.78160, 60),
+               (44.49469, -69.77967, 77), (44.49352, -69.77794, 113), (44.49231, -69.77603, 33), (44.50374, -69.77947, 14), (44.50290, -69.77815, 34),
+               (44.50204, -69.77685, 42), (44.50121, -69.77530, 60), (44.50026, -69.77376, 73), (44.49960, -69.77231, 88), (44.49879, -69.77108, 14),
+               (44.50632, -69.77204, 10), (44.50565, -69.77111, 56), (44.50490, -69.76950, 77), (44.50401, -69.76773, 70), (44.50320, -69.76681, 12),
+               (44.51239, -69.76384, 32), (44.51155, -69.76259, 69), (44.51074, -69.76108, 68), (44.50969, -69.76071, 22), (44.51786, -69.75972, 10),
+               (44.51709, -69.75944, 31), (44.51508, -69.75458, 40), (44.51467, -69.75453, 18), (44.52089, -69.75139, 10), (44.52059, -69.74951, 30),
+               (44.51983, -69.74832, 22), (44.52339, -69.74642, 30), (44.52705, -69.74608, 25), (44.52559, -69.74476, 30), (44.52479, -69.74398, 15),
+               (44.53039, -69.74109, 8), (44.52925, -69.73964, 34), (44.52853, -69.74009, 32), (44.53996, -69.72317, 23), (44.54004, -69.72511, 22),
+               (44.54022, -69.72467, 39), (44.53988, -69.72507, 20), (44.53694, -69.72978, 29), (44.53250, -69.73536, 15), (44.53299, -69.73562, 17),
+               (44.53213, -69.73250, 33)],
     rise=30, rise_dist=1200,   # shore profile: the DSM less the tree canopy stands about 5 m above the lake at 150 m, 15 m at 550 m, 25 m at 1 km
     port=dict(name='Messalonskee Lake - Sidney boat launch', place='Sidney, ME', lat=44.4907, lon=-69.7766, region='us_east',
               desc='Messalonskee Lake (Snow Pond), the last and deepest of the Belgrade Lakes in central Maine: nine miles long, '
@@ -81,14 +106,29 @@ gh, gw = int(round(main_up.shape[0] * MY / UP / G)), int(round(main_up.shape[1] 
 mg = cv2.resize(main_up, (gw, gh), interpolation=cv2.INTER_NEAREST)
 dist = cv2.distanceTransform(mg, cv2.DIST_L2, 5) * G
 dmax = float(dist.max()); inl = mg > 0
-lo_p, hi_p = 0.4, 3.0
-for _ in range(40):                                          # exponent that gives the published mean depth
-    p = (lo_p + hi_p) / 2; m = float((LAKE['max_depth'] * (dist[inl] / dmax) ** p).mean())
-    if m > LAKE['mean_depth']: lo_p = p
-    else: hi_p = p
-depth = LAKE['max_depth'] * (dist / dmax) ** p
-iy, ix = np.unravel_index(np.argmax(dist), dist.shape)
-print('depth model: exponent %.2f, mean %.1f m, max %.1f m at %.4f %.4f (%.0f m from shore)' % (p, depth[inl].mean(), depth.max(), latN - (iy + 0.5) * G / KY, lonW + (ix + 0.5) * G / KX, dmax))
+if LAKE.get('soundings'):
+    # each sounding says how much deeper or shallower the bed is there than a plain shelving shore would make it;
+    # that ratio is spread between the soundings (inverse distance cubed) and applied to the shelf everywhere
+    shelf = lambda d: 1 - np.exp(-np.maximum(d, 0) / 120.0)
+    sp = np.array([((lo - lonW) * KX / G, (latN - la) * KY / G, ft * 0.3048) for la, lo, ft in LAKE['soundings']])
+    ds = np.array([dist[min(gh - 1, max(0, int(y))), min(gw - 1, max(0, int(x)))] for x, y, z in sp])
+    ratio = sp[:, 2] / shelf(np.maximum(ds, 40.0))
+    depth = np.zeros_like(dist); yy, xx = np.nonzero(inl)
+    for a in range(0, len(yy), 20000):
+        y_, x_ = yy[a:a + 20000], xx[a:a + 20000]
+        d2 = ((x_[:, None] + 0.5 - sp[None, :, 0]) ** 2 + (y_[:, None] + 0.5 - sp[None, :, 1]) ** 2) * G * G + 30.0 ** 2
+        wgt = d2 ** -1.5; depth[y_, x_] = (wgt * ratio[None, :]).sum(axis=1) / wgt.sum(axis=1)
+    depth = np.minimum(depth * shelf(dist), LAKE['max_depth'])
+    how = '%d soundings' % len(sp)
+else:
+    lo_p, hi_p = 0.4, 3.0
+    for _ in range(40):                                      # no soundings: the exponent that gives the published mean depth
+        p = (lo_p + hi_p) / 2; m = float((LAKE['max_depth'] * (dist[inl] / dmax) ** p).mean())
+        if m > LAKE['mean_depth']: lo_p = p
+        else: hi_p = p
+    depth = LAKE['max_depth'] * (dist / dmax) ** p; how = 'shore-distance model, exponent %.2f' % p
+iy, ix = np.unravel_index(np.argmax(depth), depth.shape)
+print('depth: %s; mean %.1f m (published %.1f), max %.1f m at %.4f %.4f' % (how, depth[inl].mean(), LAKE['mean_depth'], depth.max(), latN - (iy + 0.5) * G / KY, lonW + (ix + 0.5) * G / KX))
 ys, xs = np.nonzero(inl); y0, y1, x0, x1 = max(0, ys.min() - 8), min(gh, ys.max() + 9), max(0, xs.min() - 8), min(gw, xs.max() + 9)
 near = cv2.dilate(mg, np.ones((7, 7), np.uint8)) > 0         # a shallow fringe so the traced shoreline never falls off the grid
 dg = np.where(inl, np.maximum(depth, 0.4), np.where(near, 0.4, -1))[y0:y1, x0:x1]
@@ -166,7 +206,7 @@ wid = lake_id(LAKE['name'], slug, area=round(main.sum() * MX * MY / 1e6, 1), max
 wid2 = lake_id('Lake', slug + '_near', area=4.0, maxDepth=12, depthL=300)
 I['ports'] = [q for q in I['ports'] if q['name'] != port['name']] + [port]
 I['grids'] = [grid] + [g for g in I.get('grids', []) if g['file'] != grid['file']]
-I.setdefault('srcNames', {})['12'] = 'Shoreline: Copernicus GLO-30 water mask; depths modelled to the published maximum and mean (not a survey)'
+I.setdefault('srcNames', {})['12'] = ('Maine IFW lake survey soundings, interpolated; shoreline from Copernicus GLO-30' if LAKE.get('soundings') else 'Shoreline: Copernicus GLO-30 water mask; depths modelled to the published maximum and mean (not a survey)')
 I.setdefault('lakeSurface', {})[LAKE['name']] = round(level, 1)
 json.dump(I, open(IP, 'w'), indent=0)
 
