@@ -21,6 +21,7 @@ std::string readFile(const std::string& path) {
   std::stringstream ss; ss << f.rdbuf(); return ss.str();
 }
 
+namespace TW { bool ground(double x, double z, double& h, double* cover); }
 namespace Geo {
 std::vector<Lake> lakes;
 std::vector<Port> ports;
@@ -117,6 +118,23 @@ double depthFrom(double sd, int lake) {
 }
 double landHeight(double d, int lake, double x, double z) {
   const Lake& L = lakes[lake >= 0 && lake < (int)lakes.size() ? lake : 0];
+  // Where the elevation model covers the land, the hills are the real ones: a low bank at the water's edge (the model's
+  // 120 m cells cannot draw a shoreline) that gives way to the measured ground over the first 300 m, and fades back
+  // to the generated land where the model stops, about 10 km from the water.
+  double g, cover;
+  if (d < 8500 && TW::ground(x, z, g, &cover)) {
+    double bank = L.bank * (1 - std::exp(-d / 60)) + 0.004 * d + 0.6;
+    double w = clampd((d - 50) / 270, 0, 1); w = w * w * (3 - 2 * w);
+    // (the shoreline is not always where the model has it - Lake George's is drawn up to 2 km off - so the measured ground
+    // is kept under a slope of 1 in 2 from the water's edge and above a low floor: no walls at the shore, no land awash)
+    g = std::max(g, 0.6 + 2.0 * (1 - std::exp(-d / 60)));
+    double hd = std::max(0.6, std::min(bank * (1 - w) + g * w, 1.5 + 0.5 * d));
+    double wf = std::max(clampd((d - 6000) / 2500, 0, 1), 1 - cover);
+    if (wf <= 0) return hd;
+    double nearH = L.bank * (1 - std::exp(-d / 60)) + L.rise * (1 - std::exp(-d / L.riseDist)) + 0.004 * d, far = sampleGrid(HFAR, x, z, 2), ww = clampd((d - 900) / 1400, 0, 1);
+    double base = nearH * (1 - ww) + far * ww, n = (fbm(x / 1800, z / 1800) - 0.5) * 2, amp = std::min(1.0, d / 500) * (12 + base * 0.15);
+    return hd * (1 - wf) + std::max(0.6, base + n * amp + 0.6) * wf;
+  }
   double nearH = L.bank * (1 - std::exp(-d / 60)) + L.rise * (1 - std::exp(-d / L.riseDist)) + 0.004 * d;
   double far = sampleGrid(HFAR, x, z, 2);
   double w = clampd((d - 900) / 1400, 0, 1);
@@ -235,7 +253,8 @@ static double shoreCap(double x, double z, const std::string& lake) {
   double dist = (at(a, b) * (1 - fx) + at(a + 1, b) * fx) * (1 - fz) + (at(a, b + 1) * (1 - fx) + at(a + 1, b + 1) * fx) * fz;
   if (dist >= 400) return 1e9;
   dist = std::max(0.0, dist - C * 0.5);   // the waterline lies about half a cell short of the first water node
-  return 0.7 + 0.12 * dist + 0.0009 * dist * dist;   // 2 m at 10 m, 9 m at 50 m, 22 m at 100 m, 61 m at 200 m, 193 m at 400 m
+  if (dist > 300) return 117.7 + (dist - 300);   // past 300 m the profile steepens to 1 in 1: real hillsides can stand above it there
+  return 0.7 + 0.12 * dist + 0.0009 * dist * dist;   // 2 m at 10 m, 9 m at 50 m, 22 m at 100 m, 61 m at 200 m, 118 m at 300 m
 }
 static Elev elevationBase(double x, double z, const SignedDist& r) {
   if (AEQD) {
@@ -251,6 +270,10 @@ static Elev elevationBase(double x, double z, const SignedDist& r) {
       return {2.6 + 0.4 * vnoise(x / 90, z / 90), -1.0, r.lake, src};   // filled waterfront: low, flat, ends in a seawall
     }
     double hh = known ? h : landHeight(std::max(25.0, -r.sd), r.lake, x, z);
+    if (known && h > 14) {   // a surveyed height far above the elevation model is measured from another lake's level
+      double g;              // (round Oneida Lake the Lake Ontario grid stands the land 38 m too high): take the model's
+      if (TW::ground(x, z, g, nullptr) && h - g > 12) { double w = clampd((h - g - 12) / 18, 0, 1); hh = h * (1 - w) + landHeight(std::max(25.0, -r.sd), r.lake, x, z) * w; }
+    }
     if (hh > 3.0) hh = std::min(hh, shoreCap(x, z, lakeName(r.lake)));   // (no limit on r.sd: the charted water can run a kilometre past the coarse coastline)
     return {std::max(0.6, hh), std::min(r.sd, -1.0), r.lake, src};
   }

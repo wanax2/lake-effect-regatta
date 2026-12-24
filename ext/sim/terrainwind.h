@@ -30,6 +30,10 @@ void reset();                           // forget cached tiles (called automatic
 double surfaceAt(double x, double z, bool* dem = nullptr);
 double roughnessAt(double x, double z);  // aerodynamic roughness length z0 (m); 0.0002 on water
 bool hasDEM(double x, double z);
+// bare ground above the nearest water, m, from the DEM (tree canopy taken off); false where there is no DEM.
+// Safe to call from the terrain builder's thread.
+// cover (optional): 1 well inside the DEM, falling to 0 at the edge of what it covers.
+bool ground(double x, double z, double& h, double* cover = nullptr);
 int cachedTiles();
 std::string explain(double x, double z, double fromDeg);   // debug: the ingredients at a point
 }  // namespace TW

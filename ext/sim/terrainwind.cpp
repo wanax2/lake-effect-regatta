@@ -15,6 +15,8 @@
 //    Finger Lakes' "up the lake / down the lake" winds), and is sheltered and turbulent when it blows across it.
 //  * Offshore winds near the shore are backed (land friction turns the surface wind further toward low pressure)
 //    and veer as the boundary layer adjusts over the water; they are also gustier and shiftier.
+#include <array>
+#include <mutex>
 #include "terrainwind.h"
 #include "geo.h"
 #include "json.hpp"
@@ -39,7 +41,9 @@ static void loadIndex() {
   demIndex = true;
   try { json j = json::parse(readFile(dataPath("dem/index.json"))); for (auto& t : j["tiles"]) demTags[dkey(t["lat"].get<int>(), t["lon"].get<int>())] = t["tag"].get<std::string>(); } catch (...) {}
 }
+static std::mutex demMtx;   // the terrain builder's thread asks for the ground while the sim asks for the wind
 static DemTile* demTile(int la, int lo) {
+  std::lock_guard<std::mutex> lock(demMtx);
   loadIndex();
   int k = dkey(la, lo);
   auto it = demTiles.find(k);
@@ -72,6 +76,101 @@ static bool demSample(double lat, double lon, double& H, double& z0) {
   H = ((A * (1 - tx) + B * tx) * (1 - tz) + (C * (1 - tx) + D * tx) * tz) / 2.0 - 100;
   int zi = (int)std::lround(fx), zj = (int)std::lround(fz);
   z0 = Z0W * std::pow(1e4, t->Z[zj * t->w + zi] / 255.0);
+  return true;
+}
+
+// ---------------- the ground itself, for the land you see ----------------
+// The DEM is a surface model: over woods it follows the tree tops. Its roughness channel says where the canopy is
+// (small-scale relief of a metre or more), and up to 10 m of canopy is taken off, so the game's own trees stand
+// on the ground rather than on a plateau of tree tops.
+static bool demGroundAbs(double lat, double lon, double& H, double* canopy = nullptr) {
+  int la = (int)std::floor(lat), lo = (int)std::floor(lon);
+  static thread_local DemTile* lt = nullptr; static thread_local int lk = -1;
+  if (lk != dkey(la, lo)) { lt = demTile(la, lo); lk = dkey(la, lo); }
+  DemTile* t = lt; if (!t) return false;
+  double fx = (lon - lo) * t->w - 0.5, fz = (la + 1 - lat) * t->h - 0.5;
+  fx = clampd(fx, 0, t->w - 1.001); fz = clampd(fz, 0, t->h - 1.001);
+  int i = (int)fx, j = (int)fz; double tx = fx - i, tz = fz - j, w[4] = {(1 - tx) * (1 - tz), tx * (1 - tz), (1 - tx) * tz, tx * tz};
+  size_t k[4] = {(size_t)j * t->w + i, (size_t)j * t->w + i + 1, (size_t)(j + 1) * t->w + i, (size_t)(j + 1) * t->w + i + 1};
+  for (int q = 0; q < 4; q++) if (t->H[k[q]] == 0) return false;   // blanked: far from any water
+  if (!canopy) { H = 0; for (int q = 0; q < 4; q++) H += w[q] * (t->H[k[q]] / 2.0 - 100); return true; }
+  static float CAN[256]; static std::once_flag once;
+  std::call_once(once, [] { for (int v = 0; v < 256; v++) {
+    double sd = Z0W * std::pow(1e4, v / 255.0) / 0.3, c = clampd((sd - 0.6) / 0.6, 0, 1);   // the z0 code holds 0.3 x the relief
+    CAN[v] = (float)(10.0 * c * c * (3 - 2 * c)); } });
+  H = 0; double cn = 0;
+  for (int q = 0; q < 4; q++) { H += w[q] * (t->H[k[q]] / 2.0 - 100); cn += w[q] * CAN[t->Z[k[q]]]; }
+  *canopy = cn;
+  return true;
+}
+// level of the nearest water in DEM metres, from a grid of nodes 3 km apart (each: the lowest DEM surface found on
+// the water round it), so land between two lakes at different heights leans from one level to the other
+static bool demWaterLevel(double x, double z, double& wl) {
+  const double C = 3000;
+  static thread_local std::unordered_map<long long, float> nodes; static thread_local int ver = -12345;
+  if (ver != Geo::regionVersion()) { nodes.clear(); ver = Geo::regionVersion(); }
+  double gx = x / C, gz = z / C; long long ix = (long long)std::floor(gx), iz = (long long)std::floor(gz);
+  double fx = gx - ix, fz = gz - iz, sw = 0, s = 0;
+  for (int b = 0; b < 2; b++) for (int a = 0; a < 2; a++) {
+    long long key = ((ix + a) << 32) ^ ((iz + b) & 0xffffffffLL);
+    auto it = nodes.find(key);
+    if (it == nodes.end()) {
+      double px = (ix + a) * C, pz = (iz + b) * C, best = 1e9;
+      for (double r = 0; r <= 9600 && best > 1e8; r = r == 0 ? 300 : r * 2) {
+        int n = r == 0 ? 1 : 16;
+        for (int q = 0; q < n; q++) {
+          double qx = px + r * std::cos(q * 2 * PI / n), qz = pz + r * std::sin(q * 2 * PI / n);
+          if (Geo::signedDist(qx, qz).sd < 60) continue;
+          double la, lo, H; Geo::toLL(qx, qz, la, lo);
+          if (demGroundAbs(la, lo, H)) best = std::min(best, H);
+        }
+      }
+      it = nodes.emplace(key, best > 1e8 ? NAN : (float)best).first;
+    }
+    if (std::isnan(it->second)) continue;
+    double w = (a ? fx : 1 - fx) * (b ? fz : 1 - fz); s += w * it->second; sw += w;
+  }
+  if (sw < 1e-6) return false;
+  wl = s / sw; return true;
+}
+bool ground(double x, double z, double& h, double* cover) {
+  static const bool off = std::getenv("LFX_NODEMLAND") != nullptr; if (off) return false;   // (to compare with the generated hills)
+  double la, lo, H, wl, cn; Geo::toLL(x, z, la, lo);
+  if (!demGroundAbs(la, lo, H, &cn) || !demWaterLevel(x, z, wl)) return false;
+  h = H - wl; h -= std::min(cn, 0.6 * std::max(h, 0.0));   // (a town's roofs are rough too: never take most of a low shore away)
+  // a city centre: the model has measured the towers, not the streets. Inside the skylines listed in landmarks.json
+  // the ground is taken as the low end of what the model shows within 360 m (streets, parks, the river)
+  static std::vector<std::array<double, 3>> cities; static std::once_flag once;
+  std::call_once(once, [] {
+    try { json L = json::parse(readFile(dataPath("landmarks.json")));
+      for (auto& l : L.value("landmarks", json::array())) if (l.value("type", "") == "skyline") cities.push_back({l.value("lat", 0.0), l.value("lon", 0.0), l.value("r", 1000.0)});
+    } catch (...) {}
+  });
+  for (auto& c : cities) {
+    if (std::fabs(la - c[0]) > 0.06) continue;
+    double dn = (la - c[0]) * 110574, de = (lo - c[1]) * 111320 * std::cos(la * D2R), q = std::hypot(dn, de) / c[2];
+    if (q >= 1.3) continue;
+    double u = 1 - clampd((q - 0.8) / 0.5, 0, 1); u = u * u * (3 - 2 * u);
+    double v[49], t; int n = 0;
+    for (int b = -3; b <= 3; b++) for (int a = -3; a <= 3; a++) if (demGroundAbs(la + b * 120.0 / 110574, lo + a * 120.0 / (111320 * std::cos(la * D2R)), t)) v[n++] = t;
+    if (n < 8) break;
+    std::nth_element(v, v + n / 10, v + n);
+    h = h * (1 - u) + std::min(h, std::max(v[n / 10] - wl, 1.0)) * u; break;
+  }
+  if (cover) {
+    // the tiles are blank more than about 10 km from the water each one knows of, and that edge can cut across land
+    // near another tile's lake: how far it is to the nearest blank (up to 800 m) lets the caller fade to its own hills
+    const double R = 800; double m = R;
+    const double dx[4] = {1, -1, 0, 0}, dz[4] = {0, 0, 1, -1};
+    for (int q = 0; q < 4; q++) {
+      double a, b, t; Geo::toLL(x + dx[q] * R, z + dz[q] * R, a, b);
+      if (demGroundAbs(a, b, t)) continue;
+      double lo_ = 0, hi_ = R;
+      for (int it = 0; it < 6; it++) { double mid = (lo_ + hi_) / 2; Geo::toLL(x + dx[q] * mid, z + dz[q] * mid, a, b); if (demGroundAbs(a, b, t)) lo_ = mid; else hi_ = mid; }
+      m = std::min(m, lo_);
+    }
+    double c = m / R; *cover = c * c * (3 - 2 * c);
+  }
   return true;
 }
 
