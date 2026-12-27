@@ -93,7 +93,7 @@ class AIController {
   bool playShifts = true;                    // tack on headers / gybe on lifts (off: sail to the laylines only)
   // the kind of sailor at this helm: 0 steady, 1 shift hunter (tacks on every header), 2 wind seeker (goes where the
   // breeze is), 3 corner banger (one long tack to the layline), 4 rookie (slower hands, overstands the laylines)
-  int persona = 0; bool seekWind = true; double pressThr = 0.12, layOver = 0;
+  int persona = 0; bool seekWind = true; double pressThr = 0.12, layOver = 0, pointBias = 0;   // pointBias: degrees she sails off her best angles (a rookie pinches upwind and runs too deep)
   const char* personaName() const { static const char* N[] = {"", "shift hunter", "wind seeker", "corner banger", "rookie"}; return N[persona >= 0 && persona < 5 ? persona : 0]; }
  private:
   Boat* b; Sim* sim;

@@ -137,6 +137,13 @@ int main(int argc, char** argv) {
         bool all = true; for (auto& b : sim.boats) if (!b->race.finished) all = false;
         if (all) break;
       }
+      {   // how each kind of sailor did: mean finishing place as a fraction of the fleet (0 first, 1 last)
+        static double pSum[5], pN[5]; std::vector<std::pair<double, int>> ord;
+        for (auto& b : sim.boats) ord.push_back({b->race.finished ? b->race.finishT : 1e9 + b->id, b->id});
+        std::sort(ord.begin(), ord.end());
+        for (size_t k = 0; k < ord.size(); k++) { Boat& b = *sim.boats[ord[k].second]; int pn = b.ai ? b.ai->persona : 0; pSum[pn] += ord.size() > 1 ? (double)k / (ord.size() - 1) : 0; pN[pn]++; }
+        if (std::getenv("LFX_PSTATS")) { printf("  places so far:"); for (int q = 0; q < 5; q++) if (pN[q] > 0) printf(" kind%d %.2f (n %.0f)", q, pSum[q] / pN[q], pN[q]); printf("\n"); }
+      }
       int n = (int)sim.boats.size(), dnf = 0, late = 0; double sd = 0, beat = 0, run = 0, roundT = 0, irons = 0, ground = 0; int bN = 0, rN = 0, rounds = 0, longR = 0, tacks = 0, caps = 0;
       for (int i = 0; i < n; i++) {
         Boat& b = *sim.boats[i]; BoatTrack& k = tr[i];

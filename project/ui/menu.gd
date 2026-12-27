@@ -42,7 +42,7 @@ const DRILLS: = [["headers", "Tack on the headers"], ["slow", "Play the slow swi
 	["sit_port", "Rules: port meets starboard"], ["sit_stbd", "Rules: you are on starboard"], ["sit_windward", "Rules: you are to windward"], ["sit_leeward", "Rules: you are to leeward"],
 	["sit_astern", "Rules: catching a boat"], ["sit_portlay", "Rules: port at the windward mark"], ["sit_markin", "Rules: inside at the mark"], ["sit_markout", "Rules: outside at the mark"]]
 const PATTERNS: = [[0, "Natural"], [1, "Oscillating, fast"], [2, "Oscillating, slow"], [3, "Sea breeze, veering"], [4, "A front: one big shift"], [5, "Persistent shift"]]
-const MODES: = [["buoy", "Buoy"], ["season", "Season"], ["distance", "Distance"], ["trial", "Time trial"], ["drill", "Drills"], ["free", "Free sail"], ["match", "Match"], ["team", "Team"]]
+const MODES: = [["buoy", "Buoy"], ["season", "Series"], ["career", "Career"], ["distance", "Distance"], ["trial", "Time trial"], ["drill", "Drills"], ["free", "Free sail"], ["match", "Match"], ["team", "Team"]]
 const GROUPS: = [["dinghy", "Dinghies"], ["keelboat", "Keelboats"], ["bigboat", "Big boats"], ["offshore", "Offshore"], ["multihull", "Multihull"]]
 const DIRS: = ["Typical for venue", "N (000)", "NE (045)", "E (090)", "SE (135)", "S (180)", "SW (225)", "W (270)", "NW (315)", "Random"]
 const TODS: = ["Afternoon", "Morning", "Evening", "Midday", "Sunset", "Night"]
@@ -239,6 +239,7 @@ func _right(hb: HBoxContainer) -> void :
 	_sel(r, "crewMode", "Crew", [[0, "Full crew"], [1, "Double-handed"], [2, "Solo"]], func(): return _boat().crewed)
 	_slider(r, "seasonRaces", "Races in series", 3, 10, 1, func(x): return "%d" % int(x), func(): return cfg.mode == "season")
 	_button(r, "Start a new series", _new_series, func(): return cfg.mode == "season")
+	_button(r, "Start the career again", _new_series, func(): return cfg.mode == "career")
 	var hp: VBoxContainer = pages["Helpers"]
 	for kv in [["aTrim", "Auto-trim sails"], ["aHike", "Auto-hike"], ["aHelm", "Steady helm"], ["aLay", "Laylines on the chart"]]: _check(hp, kv[0], kv[1])
 	hp.add_child(HSeparator.new());hp.add_child(T.label("AI HELP FOR YOUR BOAT", 13, T.ACC, true))
@@ -350,7 +351,7 @@ func refresh() -> void :
 		for p in info.venues:
 			venue_ids.append(int(p.id))
 			if int(p.id) == int(cfg.port): venue_btn.text = "%s   -   %s" % [p.name, p.lake] + ("" if String(p.place) == "" else ",  " + String(p.place))
-	note.text = game.season_info().note if cfg.mode == "season" else game.venue_note()
+	note.text = game.season_info().note if cfg.mode in ["season", "career"] else game.venue_note()
 	var vp: Dictionary = game.venue_pos()
 	if not vp.is_empty():
 		preview.route = vp.get("route", PackedVector2Array());preview.marker = Vector2(vp.x, vp.z)
@@ -413,6 +414,7 @@ func _note_text(id: String) -> String:
 				"trial": return "Time trial: sail the course alone against the clock. Your best run comes back as a ghost."
 				"drill": return "Drills: one lap round a short course with a set pattern of wind shifts and a coach boat to race. The coach line tells you when you are lifted or headed; the results show how much of each leg you sailed on the favoured tack."
 				"season": return game.season_info().note
+				"career": return game.season_info().note
 				"team": return "Team racing: two teams, umpired; the lowest combined places win."
 			return ""
 		"gfxhelp": return "F3 shows the performance overlay. Quality tiers set shadows, reflections, ambient occlusion, anti-aliasing, 3D resolution, tree density and view distance together; change any one for a custom mix."

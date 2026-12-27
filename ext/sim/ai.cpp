@@ -25,7 +25,7 @@ double AIController::accelTau() const { double kn = std::max(3.0, twsS / KN); re
 
 void AIController::updatePolar() {
   double kn = std::max(2.0, twsS / KN); Polar p = polar(b->spec->id, kn);
-  P.up = p.up + angleNoise; P.dn = p.dn - angleNoise * 2;
+  P.up = p.up + angleNoise - pointBias; P.dn = std::min(178.0, p.dn - angleNoise * 2 + pointBias * 2);
   P.vUp = polarSpeed(b->spec->id, kn, p.up) * KN; P.vDn = polarSpeed(b->spec->id, kn, p.dn) * KN;
 }
 double AIController::brgTo(V2 T) const { return std::atan2(T.x - b->x, -(T.z - b->z)) * R2D; }
@@ -322,6 +322,21 @@ void AIController::navTo(V2 T, double layMargin, bool allowShiftTacks) {
       if (!playShifts) { if (lifted > thr && std::fabs(relDn) < off * 0.7) { s = -s; reason = "Lifted downwind: gybe"; } }
       else if (lifted > thr && twsS > 2.3 && now - devPosT < 300 && now - devNegT < 300 && std::fabs(relDn) < off * 0.7 && clearOfOthers(loa * 7 + 15)) { s = -s; sticky = true; reason = "Lifted downwind: gybe"; }
     }
+    // more wind on the other gybe: downwind a band of breeze travels with the boat, so it is worth even more than upwind
+    if (allowShiftTacks && seekWind && !carry && s == b->tack() && canManeuver && b->race.started && dist > loa * 16 && std::fabs(relDn) < off * 0.6) {
+      if (now - pressLast >= 2) {
+        double dtp = clampd(now - pressLast, 0, 2.5); pressLast = now;
+        double reach = clampd(dist * 0.5, loa * 10, 450), mine = 0, other = 0;
+        for (int k = 1; k <= 3; k++) {
+          double r = reach * k / 3, a1 = (twdS - s * dnA) * D2R, a2 = (twdS + s * dnA) * D2R;
+          mine += Env::meanWindAt(b->x + std::sin(a1) * r, b->z - std::cos(a1) * r, sim->t).tws;
+          other += Env::meanWindAt(b->x + std::sin(a2) * r, b->z - std::cos(a2) * r, sim->t).tws;
+        }
+        pressGain = (other - mine) / std::max(0.3, mine);
+        pressT = pressGain > pressThr && (other - mine) / 3 > 0.25 ? pressT + dtp : 0;
+      }
+      if (pressT >= 10 && now - lastManeuver > 45 && clearOfOthers(loa * 7 + 15)) { s = -s; sticky = true; pressT = 0; reason = "More wind on the other gybe: gybe"; }
+    } else if (s != b->tack()) pressT = 0;
     bool forced = false;
     if (holdSide) s = b->tack();
     if (shallow(twdS - s * dnA, std::max(60.0, b->u * 25)) && !shallow(twdS + s * dnA, std::max(60.0, b->u * 25))) { s = -s; reason = "Shoal water ahead: gybe"; forced = true; }
@@ -860,6 +875,8 @@ void AIController::trim(double dt) {
   // bow is 25 degrees off on the new side - dumping it left the sail flogging until 40 and cost a dinghy most of her way)
   bool bearingAway = std::fabs(err) > 0.3 && sgn(err) != sgn(toWind) && ta < 140 && !penaltyTurn && !(turnDir && maneuverKind == 1);
   bool inIrons = std::fabs(b->u) < 0.4 && ta < 40;
+  // a rookie's sails are never quite right: she gets nine tenths of what the boat can do on her point of sail
+  if (persona == 4 && b->race.started && targetSpeed <= 0 && !inIrons && b->u > 0.5) targetSpeed = 0.9 * polarSpeed(b->spec->id, std::max(2.0, twsS / KN), std::fabs(b->twa()) * R2D) * KN;
   if (luff && !inIrons) {
     b->autoTrim(dt, heelT, trimErr);
     b->mainSheet = std::min(1.0, b->mainSheet + dt * 0.9); if (b->spec->jib.present) b->jibSheet = std::min(1.0, b->jibSheet + dt * 0.6);

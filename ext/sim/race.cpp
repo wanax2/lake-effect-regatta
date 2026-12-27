@@ -391,21 +391,24 @@ Sim::Sim(const SimConfig& c) : cfg(c) {
     }
   }
   placeBoats();
-  for (auto& b : boats) if (!b->isPlayer) b->ai = new AIController(b.get(), this, cfg.skill * (0.82 + frand() * 0.36));
+  // (the kind of sailor is settled before the helm is built, because a helm's reactions and trim are set from its skill)
+  const bool deal = cfg.aiShifts && cfg.situation.empty() && boats.size() >= 4 && cfg.mode != "match" && cfg.mode != "team" && cfg.windPattern == 0 && !std::getenv("LFX_NOPERSONA");
+  static const int DEAL[10] = {0, 0, 0, 0, 0, 1, 1, 2, 3, 4};
+  for (auto& b : boats) if (!b->isPlayer) {
+    int pn = deal ? DEAL[(unsigned)(b->id * 2654435761u >> 7) % 10] : 0;
+    b->ai = new AIController(b.get(), this, cfg.skill * (0.82 + frand() * 0.36) * (pn == 1 ? 1.06 : pn == 4 ? 0.55 : 1)); b->ai->persona = pn;
+  }
   for (auto& b : boats) if (b->ai) b->ai->playShifts = cfg.aiShifts;
   // A fleet is not five copies of one sailor. In fleet races (four boats or more, shift play on) each helm gets a way
   // of sailing: about half are steady all-rounders, the rest hunt shifts, chase the breeze, bang a corner, or are new to
   // it. Drills, rules situations, match and team races keep even opponents.
   for (auto& b : boats) if (b->ai) b->ai->seekWind = cfg.aiShifts;
-  if (cfg.aiShifts && cfg.situation.empty() && boats.size() >= 4 && cfg.mode != "match" && cfg.mode != "team" && cfg.windPattern == 0 && !std::getenv("LFX_NOPERSONA")) {
-    static const int DEAL[10] = {0, 0, 0, 0, 0, 1, 1, 2, 3, 4};
-    for (auto& b : boats) if (b->ai && !b->isPlayer) {
-      AIController& a = *b->ai; a.persona = DEAL[(unsigned)(b->id * 2654435761u >> 7) % 10];
-      if (a.persona == 1) { a.skill = std::min(1.15, a.skill * 1.06); a.seekWind = false; }
-      else if (a.persona == 2) { a.playShifts = false; a.pressThr = 0.08; }
-      else if (a.persona == 3) { a.playShifts = false; a.seekWind = false; }
-      else if (a.persona == 4) { a.skill *= 0.72; a.playShifts = false; a.seekWind = false; a.layOver = 6; }
-    }
+  for (auto& b : boats) if (b->ai && !b->isPlayer && b->ai->persona) {
+    AIController& a = *b->ai;
+    if (a.persona == 1) a.seekWind = false;
+    else if (a.persona == 2) { a.playShifts = false; a.pressThr = 0.08; }
+    else if (a.persona == 3) { a.playShifts = false; a.seekWind = false; }
+    else if (a.persona == 4) { a.playShifts = false; a.seekWind = false; a.layOver = 8; a.pointBias = 3; }
   }
   if (!cfg.situation.empty() && course) { umpired = cfg.situation != "cover"; placeSituation(); }
   for (auto& b : boats) updateEnv(*b, 0, true);

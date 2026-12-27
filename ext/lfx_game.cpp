@@ -128,13 +128,13 @@ struct MenuCfg {
 
 struct SeasonData {   // a club series: low-point scoring, one discard from race 4
   bool active = false; std::string boat; int port = 0, planned = 6;
-  std::vector<std::string> names; std::vector<std::vector<int>> points;
+  std::vector<std::string> names; std::vector<std::vector<int>> points; std::string file = "season.json";
   void load() {
-    std::string s; try { s = readFile(userPath("season.json")); } catch (...) { return; } if (s.empty()) return;
+    std::string s; try { s = readFile(userPath(file)); } catch (...) { return; } if (s.empty()) return;
     try { json j = json::parse(s); active = j.value("active", false); boat = j.value("boat", std::string()); port = j.value("port", 0); planned = j.value("planned", 6);
           names = j.value("names", std::vector<std::string>()); points = j.value("points", std::vector<std::vector<int>>()); } catch (...) { active = false; }
   }
-  void save() const { json j = {{"active", active}, {"boat", boat}, {"port", port}, {"planned", planned}, {"names", names}, {"points", points}}; std::ofstream f(userPath("season.json")); f << j.dump(1); }
+  void save() const { json j = {{"active", active}, {"boat", boat}, {"port", port}, {"planned", planned}, {"names", names}, {"points", points}}; std::ofstream f(userPath(file)); f << j.dump(1); }
   void reset(const std::string& b, int p, int n) { active = true; boat = b; port = p; planned = n; names.clear(); points.clear(); save(); }
   std::vector<std::pair<int, double>> standings() const {
     std::vector<std::pair<int, double>> r;
@@ -147,6 +147,23 @@ struct SeasonData {   // a club series: low-point scoring, one discard from race
     std::sort(r.begin(), r.end(), [](auto& a, auto& b) { return a.second < b.second; });
     return r;
   }
+};
+
+// ---------------------------------------------------------------- career
+// A ladder of five series, each a step up in boat, fleet and opposition. A series is scored like the club series
+// (low points, one discard from race four); a place in the top three moves you up, anything else sails it again.
+struct CareerStage { const char* title; const char* boat; const char* venue; int races, fleet; double skill; int need; const char* blurb; };
+static const CareerStage CAREER[] = {
+  {"Club dinghy series", "ilca7", "", 4, 5, 0.55, 3, "Lasers at your home club: a small fleet of club sailors, and nobody to blame but yourself."},
+  {"Club keelboats", "j24", "", 5, 7, 0.68, 3, "J/24s at your home club: more boats on the line, a crew to move about, a spinnaker to fly."},
+  {"Sportboat circuit", "j70", "Royal Canadian Yacht Club", 5, 9, 0.80, 3, "The J/70 fleet at Toronto: quick boats, sharp starts, and sailors who play the shifts."},
+  {"Offshore one-designs", "j105", "New York Yacht Club", 6, 9, 0.90, 3, "J/105s off Newport: a sea breeze, a tide, and a deep fleet."},
+  {"Grand prix", "tp52", "Royal Yacht Squadron", 6, 9, 1.0, 3, "TP52s on the Solent: the top of the sport."}};
+static const int NCAREER = (int)(sizeof(CAREER) / sizeof(CAREER[0]));
+struct CareerData {
+  int stage = 0, home = -1, tries = 0; bool won = false; std::string last;
+  void load() { try { json j = json::parse(readFile(userPath("career.json"))); stage = clampd(j.value("stage", 0), 0, NCAREER - 1); home = j.value("home", -1); tries = j.value("tries", 0); won = j.value("won", false); last = j.value("last", std::string()); } catch (...) {} }
+  void save() const { json j = {{"stage", stage}, {"home", home}, {"tries", tries}, {"won", won}, {"last", last}}; std::ofstream f(userPath("career.json")); f << j.dump(1); }
 };
 
 // ---------------------------------------------------------------- chart raster (progressive, CPU)
@@ -251,7 +268,17 @@ static std::string shortName(std::string n) {
 // ---------------------------------------------------------------- the game
 class LfxGame : public RefCounted {
   GDCLASS(LfxGame, RefCounted)
-  MenuCfg mc; SeasonData season; std::vector<int> venueOrder; bool booted = false; std::string lastError;
+  MenuCfg mc; SeasonData season, cseason; CareerData career;
+  bool careerOn() const { return mc.mode == "career"; }
+  bool seriesMode() const { return mc.mode == "season" || mc.mode == "career"; }
+  SeasonData& series() { return careerOn() ? cseason : season; }
+  const SeasonData& series() const { return careerOn() ? cseason : season; }
+  const CareerStage& stage() const { return CAREER[std::max(0, std::min(NCAREER - 1, career.stage))]; }
+  int stagePort() const {
+    const char* v = stage().venue;
+    if (v[0]) for (size_t i = 0; i < Geo::ports.size(); i++) if (Geo::ports[i].name.find(v) != std::string::npos) return (int)i;
+    return career.home >= 0 && career.home < (int)Geo::ports.size() ? career.home : mc.port;
+  } std::vector<int> venueOrder; bool booted = false; std::string lastError;
   std::shared_ptr<Sim> sim; SimConfig lastCfg; bool haveLast = false; bool seasonScored = false;
   std::weak_ptr<Sim> backdrop;
   // player controls (set_input) and helpers
@@ -599,7 +626,7 @@ class LfxGame : public RefCounted {
   int racePort() const {
     int p = mc.port;
     if (mc.mode == "distance") for (auto& d : distanceRaces()) if (d.id == mc.distanceRace) for (size_t i = 0; i < Geo::ports.size(); i++) if (Geo::ports[i].name == d.port) p = (int)i;
-    if (mc.mode == "season" && season.active && season.boat == mc.boat) p = season.port == mc.port ? p : p;
+    if (seriesMode() && series().active && series().boat == mc.boat) p = series().port == mc.port ? p : p;
     return p >= 0 && p < (int)Geo::ports.size() ? p : -1;
   }
   const DistanceRace* raceDef() const {
@@ -631,10 +658,12 @@ class LfxGame : public RefCounted {
     fcKey = key;
   }
   SimConfig resolve() {
-    SimConfig c; c.mode = mc.mode == "season" || mc.mode == "drill" ? "buoy" : mc.mode; c.boat = mc.boat; int port = mc.port;
-    if (mc.mode == "season") {
-      if (!season.active || season.boat != mc.boat || season.port != mc.port || season.points.size() >= (size_t)season.planned) season.reset(mc.boat, mc.port, mc.seasonRaces);
-      c.boat = season.boat; port = season.port;
+    SimConfig c; c.mode = seriesMode() || mc.mode == "drill" ? "buoy" : mc.mode; c.boat = mc.boat; int port = mc.port;
+    if (seriesMode()) {
+      std::string sb = mc.boat; int sp = mc.port, sr = mc.seasonRaces;
+      if (careerOn()) { if (career.home < 0 || career.home >= (int)Geo::ports.size()) { career.home = mc.port; career.save(); } sb = stage().boat; sp = stagePort(); sr = stage().races; }
+      if (!series().active || series().boat != sb || series().port != sp || series().points.size() >= (size_t)series().planned) series().reset(sb, sp, sr);
+      c.boat = series().boat; port = series().port;
     }
     c.seaBreeze = mc.seaBreeze; c.front = mc.front; c.mixed = mc.mixed && mc.mode != "trial" && mc.mode != "free"; c.crewMode = mc.crewMode;
     syncRegion();
@@ -654,6 +683,7 @@ class LfxGame : public RefCounted {
     }
     c.port = port; c.tws = mc.tws; c.twd = wrap360(twd); c.gustiness = mc.gust; c.shiftiness = mc.shift;
     c.fleet = (c.mode == "trial" || c.mode == "free") ? 0 : (int)mc.fleet; c.skill = mc.skill; c.laps = mc.laps; c.courseScale = CLEN[std::max(0, std::min(2, mc.clen))];
+    if (careerOn()) { c.fleet = stage().fleet; c.skill = stage().skill; c.mixed = false; c.aiShifts = true; c.laps = career.stage == 0 ? 1 : 2; if (career.stage < 2) c.courseScale = CLEN[0]; }   // club racing: short courses
     c.rules = mc.rules; c.penaltyTurns = mc.twoTurns ? 2 : 1;
     c.seqLen = c.mode == "distance" ? 120 : (boatSpec(c.boat).isDinghy() || boatSpec(c.boat).isCat()) && mc.startFlag == "P" ? 120 : 180;
     c.courseType = c.mode == "team" ? mc.teamCourse : mc.courseType; c.startFlag = mc.startFlag; c.penaltyKind = mc.scp ? "scp" : "turns"; c.protests = mc.protests; c.teamSize = mc.teamSize; c.aiShifts = mc.aiShifts;
@@ -863,13 +893,22 @@ class LfxGame : public RefCounted {
     return true;
   }
   void scoreSeason() {
-    if (!sim || seasonScored || mc.mode != "season" || !season.active) return;
+    if (!sim || seasonScored || !seriesMode() || !series().active) return;
     seasonScored = true;
     auto rows = sim->scores(); int n = (int)rows.size();
-    if (season.names.size() != (size_t)n) { season.names.clear(); for (auto& bp : sim->boats) season.names.push_back(bp->isPlayer ? "You" : bp->sailNo + " " + bp->name); }
+    if (series().names.size() != (size_t)n) { series().names.clear(); for (auto& bp : sim->boats) series().names.push_back(bp->isPlayer ? "You" : bp->sailNo + " " + bp->name); }
     std::vector<int> pts(n, n + 1);
     for (auto& r : rows) pts[r.b->id] = (int)std::lround(r.points);
-    season.points.push_back(pts); season.save();
+    series().points.push_back(pts); series().save();
+    if (careerOn() && series().points.size() >= (size_t)series().planned) {   // the series is over: up a step, or sail it again
+      auto stg = series().standings(); int place = 0; for (size_t k = 0; k < stg.size(); k++) if (stg[k].first == sim->player->id) place = (int)k + 1;
+      const CareerStage& S = stage(); std::string msg;
+      if (place > 0 && place <= S.need) {
+        if (career.stage + 1 < NCAREER) { career.stage++; career.tries = 0; msg = ordinal(place) + " in the " + S.title + ": you move up to the " + CAREER[career.stage].title; }
+        else { career.won = true; msg = ordinal(place) + " in the " + S.title + ": that is the top of the ladder. Well sailed"; }
+      } else { career.tries++; msg = ordinal(place) + " in the " + S.title + ": the top " + std::to_string(S.need) + " move up. The series starts again"; }
+      career.last = msg; career.save(); toast(msg, "good");
+    }
   }
 
  public:
@@ -884,7 +923,7 @@ class LfxGame : public RefCounted {
     if (!ok) { r["msg"] = "Could not read data/world.json. Keep the data folder next to the game."; return r; }
     bool dok = Depth::load(dataPath("depth"));
     Env::init(); Env::loadClimate(dataPath("climate.json")); loadPolars(dataPath("polars.json")); loadBoats(dataPath("boats.json"));
-    mc.load(); season.load();
+    mc.load(); season.load(); cseason.file = "career_series.json"; cseason.load(); career.load();
     if (mc.port < 0 || mc.port >= (int)Geo::ports.size()) { mc.port = 0; for (size_t i = 0; i < Geo::ports.size(); i++) if (Geo::ports[i].name == "Ithaca Yacht Club") mc.port = (int)i; }
     mc.boat = canonicalBoatId(mc.boat); bool known = false; for (auto& id : boatIds()) if (id == mc.boat) known = true; if (!known) mc.boat = "ilca7";
     venueOrder.clear();
@@ -991,16 +1030,32 @@ class LfxGame : public RefCounted {
   }
   void live_refresh() { int lp = racePort(); if (lp >= 0) { liveTl = Env::Timeline(); Live::request(Geo::ports[lp].lat, Geo::ports[lp].lon, true); } }
   Dictionary season_info() {
-    Dictionary d; bool same = season.active && season.boat == mc.boat && season.port == mc.port && season.points.size() < (size_t)season.planned;
+    if (careerOn()) {
+      Dictionary d; const CareerStage& S = stage(); int sp = stagePort(); const BoatSpec& B = boatSpec(S.boat);
+      bool run = cseason.active && cseason.boat == S.boat && cseason.port == sp && cseason.points.size() < (size_t)cseason.planned;
+      std::string note = "Career, step " + std::to_string(career.stage + 1) + " of " + std::to_string(NCAREER) + ": " + S.title + " - " + B.name + " at " + Geo::ports[sp].name + ". " + S.blurb + " " +
+                         std::to_string(S.races) + " races against " + std::to_string(S.fleet) + " boats; finish the series in the top " + std::to_string(S.need) + " to move up.";
+      if (run && !cseason.points.empty()) {
+        auto stg = cseason.standings(); note += "  After " + std::to_string(cseason.points.size()) + " of " + std::to_string(cseason.planned) + ":  ";
+        for (size_t k = 0; k < stg.size() && k < 4; k++) { int id = stg[k].first; note += std::to_string(k + 1) + ". " + (id == 0 ? std::string("You") : cseason.names[id]) + fmt(" %.0f", stg[k].second) + (k < 3 ? ",  " : ""); }
+      } else if (!career.last.empty()) note += "  Last series: " + career.last + ".";
+      if (career.won) note += "  You have won the Grand prix.";
+      d["note"] = S8(note); d["active"] = run; d["races"] = (int)cseason.points.size(); d["planned"] = S.races; d["stage"] = career.stage; d["boat"] = S8(std::string(S.boat)); d["port"] = sp;
+      return d;
+    }
+    Dictionary d; bool same = series().active && series().boat == mc.boat && series().port == mc.port && series().points.size() < (size_t)series().planned;
     std::string note;
-    if (same && !season.points.empty()) {
-      auto stg = season.standings(); note = "Series after " + std::to_string(season.points.size()) + " of " + std::to_string(season.planned) + " races:  ";
-      for (size_t k = 0; k < stg.size() && k < 4; k++) { int id = stg[k].first; note += std::to_string(k + 1) + ". " + (id == 0 ? std::string("You") : season.names[id]) + fmt(" %.0f", stg[k].second) + (k < 3 ? "   " : ""); }
+    if (same && !series().points.empty()) {
+      auto stg = series().standings(); note = "Series after " + std::to_string(series().points.size()) + " of " + std::to_string(series().planned) + " races:  ";
+      for (size_t k = 0; k < stg.size() && k < 4; k++) { int id = stg[k].first; note += std::to_string(k + 1) + ". " + (id == 0 ? std::string("You") : series().names[id]) + fmt(" %.0f", stg[k].second) + (k < 3 ? "   " : ""); }
     } else note = "A " + std::to_string(mc.seasonRaces) + "-race club series with this boat at this venue, the same fleet each race. Low-point scoring with one discard after four races.";
-    d["note"] = S8(note); d["active"] = same; d["races"] = (int)season.points.size(); d["planned"] = season.planned;
+    d["note"] = S8(note); d["active"] = same; d["races"] = (int)series().points.size(); d["planned"] = series().planned;
     return d;
   }
-  void season_reset() { season.reset(mc.boat, mc.port, mc.seasonRaces); }
+  void season_reset() {
+    if (careerOn()) { career = CareerData(); career.home = mc.port; career.save(); cseason.reset(stage().boat, stagePort(), stage().races); return; }
+    series().reset(mc.boat, mc.port, mc.seasonRaces);
+  }
 
   // ---------------------------------------------------------------- race
   bool start_race() { if (!booted) return false; mc.save(); return startWith(resolve()); }
@@ -1254,7 +1309,7 @@ class LfxGame : public RefCounted {
     Boat& b = *sim->player; bool mixed = sim->cfg.mixed;
     auto rows = sim->scores();
     int myPlace = 0; std::string myCode; for (auto& q : rows) if (q.b->isPlayer) { myPlace = q.place; myCode = q.code; }
-    bool ser = mc.mode == "season" && season.active && !season.points.empty();
+    bool ser = seriesMode() && series().active && !series().points.empty();
     std::string title = myPlace > 0 ? ordinal(myPlace) + " place" + (mixed ? " on handicap" : "") + (myCode.empty() ? "" : " (" + myCode + ")")
                       : myCode == "DSQ" ? "Disqualified" : myCode == "DNF" && !b.race.finished ? "Racing" : myCode;
     std::string sub;
@@ -1281,8 +1336,8 @@ class LfxGame : public RefCounted {
     r["rows"] = out;
     r["series"] = ser;
     if (ser) {
-      r["series_race"] = (int)season.points.size(); r["series_planned"] = season.planned; r["series_more"] = season.points.size() < (size_t)season.planned;
-      Array st; for (auto& s : season.standings()) { Dictionary q; q["name"] = S8(s.first == 0 ? std::string("You") : season.names[s.first].substr(0, season.names[s.first].find(' '))); q["points"] = s.second; q["me"] = s.first == 0; st.push_back(q); }
+      r["series_race"] = (int)series().points.size(); r["series_planned"] = series().planned; r["series_more"] = series().points.size() < (size_t)series().planned;
+      Array st; for (auto& s : series().standings()) { Dictionary q; q["name"] = S8(s.first == 0 ? std::string("You") : series().names[s.first].substr(0, series().names[s.first].find(' '))); q["points"] = s.second; q["me"] = s.first == 0; st.push_back(q); }
       r["standings"] = st;
     }
     return r;

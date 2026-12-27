@@ -44,6 +44,12 @@ LAKE = dict(
                (44.53039, -69.74109, 8), (44.52925, -69.73964, 34), (44.52853, -69.74009, 32), (44.53996, -69.72317, 23), (44.54004, -69.72511, 22),
                (44.54022, -69.72467, 39), (44.53988, -69.72507, 20), (44.53694, -69.72978, 29), (44.53250, -69.73536, 15), (44.53299, -69.73562, 17),
                (44.53213, -69.73250, 33)],
+    # Islets too small for the 30 m water mask, from the survey map (positions good to about 150 m, sizes assumed):
+    # Greeley's Island off the west shore south of mid-lake. (The unnamed one south-west of Crowell Island is left out:
+    # where the map puts it is shore on the real outline.)
+    islets=[(44.4700, -69.8020, 22, "Greeley Island")],
+    more_ports=[dict(name='Messalonskee Lake - Oakland boat launch', place='Oakland, ME', lat=44.5405, lon=-69.7264, region='us_east', clear=110,
+                     desc='The north end of Messalonskee Lake (Snow Pond) at Oakland, by the dam: a narrow arm between wooded shores that opens southward past Crowell and Blake Islands into the main lake.')],
     rise=30, rise_dist=1200,   # shore profile: the DSM less the tree canopy stands about 5 m above the lake at 150 m, 15 m at 550 m, 25 m at 1 km
     port=dict(name='Messalonskee Lake - Sidney boat launch', place='Sidney, ME', lat=44.4907, lon=-69.7766, region='us_east',
               desc='Messalonskee Lake (Snow Pond), the last and deepest of the Belgrade Lakes in central Maine: nine miles long, '
@@ -96,6 +102,11 @@ def trace(mask, min_hole_m2=600, min_m2=0):
     return out, b
 main_rings, main_up = trace(main)
 main_rings.sort(key=lambda t: -len(t[0])); outer, islands = main_rings[0]
+for la, lo, rad, nm_ in LAKE.get('islets', []):
+    cx, cy = (lo - lonW) / PX * UP - 0.5, (latN - la) / PY * UP - 0.5; rx, ry = rad / (MX / UP), rad / (MY / UP)
+    assert main_up[int(cy), int(cx)] == 1, 'islet %s is not on the water' % nm_
+    cv2.ellipse(main_up, (int(round(cx)), int(round(cy))), (max(1, int(round(rx))), max(1, int(round(ry)))), 0, 0, 360, 0, -1)
+    islands.append(np.array([[lo + rad * math.cos(-a_) / KX, la + rad * math.sin(-a_) / KY] for a_ in np.linspace(0, 2 * math.pi, 17)]))   # clockwise, closed
 print('shoreline: %d points, %d islands' % (len(outer), len(islands)))
 other_rings, _ = trace(others, min_m2=60000)
 print('other water bodies:', len(other_rings))
@@ -138,21 +149,23 @@ os.makedirs(os.path.join(DATA, 'world/grids'), exist_ok=True)
 cv2.imwrite(os.path.join(DATA, 'world/grids/%s.png' % slug), png)
 grid = dict(file='grids/%s.png' % slug, kind='depth', src=12, res=G, lat1=latN - y0 * G / KY, lon0=lonW + x0 * G / KX, dlat=-G / KY, dlon=G / KX, nx=int(png.shape[1]), ny=int(png.shape[0]), centre=True)
 
-# ---------------- launch point and the way out ----------------
-P = LAKE['port']; pr, pc = (latN - P['lat']) * KY / G, (P['lon'] - lonW) * KX / G
-yy, xx = np.mgrid[0:gh, 0:gw]; d2 = (yy - pr) ** 2 + (xx - pc) ** 2
-ok = dist >= 250; assert ok.any()
-k = np.argmin(np.where(ok, d2, 1e18)); ly, lx = divmod(int(k), gw)
-best, out_h = -1, 0
-for hd in range(0, 360, 10):
-    s = 0
-    for dd in range(100, 2001, 100):
-        y, x = int(ly - dd * math.cos(math.radians(hd)) / G), int(lx + dd * math.sin(math.radians(hd)) / G)
-        if y < 0 or x < 0 or y >= gh or x >= gw or dist[y, x] < 40: break
-        s += dist[y, x]
-    if s > best: best, out_h = s, hd
-port = dict(name=P['name'], lake=LAKE['name'], place=P['place'], lat=P['lat'], lon=P['lon'], llat=round(latN - (ly + 0.5) * G / KY, 5), llon=round(lonW + (lx + 0.5) * G / KX, 5), region=P['region'], desc=P['desc'], out=out_h)
-print('launch %.5f %.5f (%.0f m from the ramp), out %d' % (port['llat'], port['llon'], math.sqrt(d2[ly, lx]) * G, out_h))
+# ---------------- launch points and the way out ----------------
+yy, xx = np.mgrid[0:gh, 0:gw]; ports = []
+for P in [LAKE['port']] + LAKE.get('more_ports', []):
+    pr, pc = (latN - P['lat']) * KY / G, (P['lon'] - lonW) * KX / G; d2 = (yy - pr) ** 2 + (xx - pc) ** 2
+    ok = dist >= P.get('clear', 250); assert ok.any()
+    k = np.argmin(np.where(ok, d2, 1e18)); ly, lx = divmod(int(k), gw)
+    best, out_h = -1, 0
+    for hd in range(0, 360, 10):
+        sc_ = 0
+        for dd in range(100, 2001, 100):
+            y, x = int(ly - dd * math.cos(math.radians(hd)) / G), int(lx + dd * math.sin(math.radians(hd)) / G)
+            if y < 0 or x < 0 or y >= gh or x >= gw or dist[y, x] < 40: break
+            sc_ += dist[y, x]
+        if sc_ > best: best, out_h = sc_, hd
+    ports.append(dict(name=P['name'], lake=LAKE['name'], place=P['place'], lat=P['lat'], lon=P['lon'], llat=round(latN - (ly + 0.5) * G / KY, 5), llon=round(lonW + (lx + 0.5) * G / KX, 5), region=P['region'], desc=P['desc'], out=out_h))
+    print('%s: launch %.5f %.5f (%.0f m from the ramp), out %d' % (P['name'], ports[-1]['llat'], ports[-1]['llon'], math.sqrt(d2[ly, lx]) * G, out_h))
+P = LAKE['port']; port = ports[0]
 
 # ---------------- land cover from the DSM ----------------
 hp = dem - cv2.blur(dem, (3, 3))
@@ -192,7 +205,7 @@ pslug = re.sub(r'[^a-z0-9]+', '_', P['name'].lower()).strip('_')[:40]
 os.makedirs(os.path.join(DATA, 'scenery'), exist_ok=True)
 open(os.path.join(DATA, 'scenery', pslug + '.z'), 'wb').write(zlib.compress(json.dumps(scen, separators=(',', ':')).encode(), 9))
 SI = json.load(open(os.path.join(DATA, 'scenery/index.json')))
-SI['venues'] = [v for v in SI['venues'] if v['name'] != P['name']] + [{'name': P['name'], 'file': pslug + '.z', 'buildings': 0, 'roads': 0}]
+SI['venues'] = [v for v in SI['venues'] if v['name'] not in [q['name'] for q in ports]] + [{'name': q['name'], 'file': pslug + '.z', 'buildings': 0, 'roads': 0} for q in ports]
 if 'Copernicus' not in SI['note']: SI['note'] += '; ' + P['name'] + ': land cover derived from Copernicus DEM GLO-30 (tools/add_lake.py)'
 json.dump(SI, open(os.path.join(DATA, 'scenery/index.json'), 'w'), indent=0)
 
@@ -204,7 +217,7 @@ def lake_id(name, tag, **kw):
     I['lakes'].append(dict(name=name, added=tag, **kw)); return len(I['lakes']) - 1
 wid = lake_id(LAKE['name'], slug, area=round(main.sum() * MX * MY / 1e6, 1), maxDepth=LAKE['max_depth'], depthL=400, rise=LAKE['rise'], riseDist=LAKE['rise_dist'])
 wid2 = lake_id('Lake', slug + '_near', area=4.0, maxDepth=12, depthL=300)
-I['ports'] = [q for q in I['ports'] if q['name'] != port['name']] + [port]
+I['ports'] = [q for q in I['ports'] if q['name'] not in [r['name'] for r in ports]] + ports
 I['grids'] = [grid] + [g for g in I.get('grids', []) if g['file'] != grid['file']]
 I.setdefault('srcNames', {})['12'] = ('Maine IFW lake survey soundings, interpolated; shoreline from Copernicus GLO-30' if LAKE.get('soundings') else 'Shoreline: Copernicus GLO-30 water mask; depths modelled to the published maximum and mean (not a survey)')
 I.setdefault('lakeSurface', {})[LAKE['name']] = round(level, 1)

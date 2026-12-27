@@ -9,7 +9,7 @@ Status: alpha. Each tagged commit (`alpha4` ... ) is a build that was played.
 ## What is in it
 
 - Buoy races, a season, distance races, time trials, match and team racing, free sailing.
-- 73 venues, with real hills from satellite elevation data; dinghies, keelboats, big boats, offshore boats and multihulls, scored one-design or on handicap
+- 74 venues, with real hills from satellite elevation data; dinghies, keelboats, big boats, offshore boats and multihulls, scored one-design or on handicap
   (PHRF / Portsmouth).
 - Racing rules with penalties, protests and a hearing.
 - A sailing school: lessons on how a race works, the right-of-way rules and tactics, with questions, drills and
