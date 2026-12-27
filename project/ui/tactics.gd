@@ -314,7 +314,10 @@ func _boat(q: Dictionary, col: Color, sc: float, twd: float) -> void :
 	# the sail, on the side away from the wind, at the angle the boom really is
 	var tack: int = q.tack; var out: float = clampf(float(q.boom), 0.12, 1.5) * (1.0 if tack > 0 else -1.0)
 	var mast: = c + f * 0.14 * L; var boom: = ( - f).rotated(out)
-	draw_polyline(PackedVector2Array([mast, mast + boom * 0.27 * L + r * ( - 0.05 if tack > 0 else 0.05) * L, mast + boom * 0.5 * L]), Color("fbfcfd"), maxf(2.5, L * 0.09), true)
+	# your own sail shows its trim: green drawing well, amber luffing (sheet in or bear away), red stalled (ease or head up)
+	var sail_col: = Color("fbfcfd")
+	if q.me: sail_col = [Color("4ccf7a"), Color("f5b041"), Color("e5484d")][clampi(int(q.get("trim", 0)), 0, 2)]
+	draw_polyline(PackedVector2Array([mast, mast + boom * 0.27 * L + r * ( - 0.05 if tack > 0 else 0.05) * L, mast + boom * 0.5 * L]), sail_col, maxf(2.5, L * 0.09), true)
 	if q.kite: draw_arc(c + f * 0.62 * L, L * 0.22, f.angle() - 1.2, f.angle() + 1.2, 8, Color("e5484d"), maxf(2.0, L * 0.07), true)
 	# port tack red, starboard tack green: the dot on the bow says which rule-10 side this boat is on
 	draw_circle(c + f * 0.5 * L, maxf(3.0, L * 0.09), Color("1f9d4c") if tack > 0 else Color("d0262b"))

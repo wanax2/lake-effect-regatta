@@ -226,7 +226,7 @@ void AIController::navTo(V2 T, double layMargin, bool allowShiftTacks) {
   int s = b->tack();
   if (std::fabs(rel) < upCog + layMargin) {
     mode = "beat";
-    double over = 1 + (1 - std::min(1.0, skill)) * 3 + cur * 2;  // overstand allowance
+    double over = 1 + (1 - std::min(1.0, skill)) * 3 + cur * 2 + layOver;  // overstand allowance
     // laylines: tack when the target bears along the other tack's course made good. In a swinging wind a layline called on
     // a lift is gone when the wind swings back, so far from the mark it is judged by the less kind of the wind now and
     // its mean; close to the mark the wind now is what counts.
@@ -264,7 +264,7 @@ void AIController::navTo(V2 T, double layMargin, bool allowShiftTacks) {
     // of the beat can differ by a third, and in light air that is worth more than any shift. Every two seconds she
     // compares the mean wind (no puffs) over the next few hundred metres of this tack with the same stretch of the
     // other one, and after ten seconds of a clear difference goes where the wind is.
-    if (shiftPlay && !carry && s == b->tack() && canManeuver && b->race.started && dist > loa * 16 && std::fabs(rel) < upA * 0.6) {
+    if (allowShiftTacks && seekWind && !carry && s == b->tack() && canManeuver && b->race.started && dist > loa * 16 && std::fabs(rel) < upA * 0.6) {
       if (now - pressLast >= 2) {
         double dtp = clampd(now - pressLast, 0, 2.5); pressLast = now;
         double reach = clampd(dist * 0.5, loa * 10, 450), mine = 0, other = 0;
@@ -274,7 +274,7 @@ void AIController::navTo(V2 T, double layMargin, bool allowShiftTacks) {
           other += Env::meanWindAt(b->x + std::sin(a2) * r, b->z - std::cos(a2) * r, sim->t).tws;
         }
         pressGain = (other - mine) / std::max(0.3, mine);
-        pressT = pressGain > 0.12 && (other - mine) / 3 > 0.25 ? pressT + dtp : 0;
+        pressT = pressGain > pressThr && (other - mine) / 3 > 0.25 ? pressT + dtp : 0;
       }
       if (pressT >= 10 && now - lastManeuver > 45 && clearOfOthers(loa * 7 + 15)) { s = -s; sticky = true; pressT = 0; reason = "More wind on the other side: tack"; }
     } else if (s != b->tack()) pressT = 0;

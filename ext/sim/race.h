@@ -91,6 +91,10 @@ class AIController {
   // a set piece (rules situations): hold a wind angle and/or a speed for a while instead of racing the course
   struct Script { bool on = false, avoid = true; double until = 0, twa = 0, speed = 0, dodge = 0; } script;   // twa: degrees off the wind (0: the best upwind angle); speed: fraction of full speed (0: all of it); dodge: the most she has had to turn off her course to miss someone
   bool playShifts = true;                    // tack on headers / gybe on lifts (off: sail to the laylines only)
+  // the kind of sailor at this helm: 0 steady, 1 shift hunter (tacks on every header), 2 wind seeker (goes where the
+  // breeze is), 3 corner banger (one long tack to the layline), 4 rookie (slower hands, overstands the laylines)
+  int persona = 0; bool seekWind = true; double pressThr = 0.12, layOver = 0;
+  const char* personaName() const { static const char* N[] = {"", "shift hunter", "wind seeker", "corner banger", "rookie"}; return N[persona >= 0 && persona < 5 ? persona : 0]; }
  private:
   Boat* b; Sim* sim;
   double react, thinkT = 0, twdS = 0, twsS = 0, meanTwd = 0, trimErr = 0, angleNoise = 0, noiseT = 0;

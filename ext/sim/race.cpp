@@ -393,7 +393,21 @@ Sim::Sim(const SimConfig& c) : cfg(c) {
   placeBoats();
   for (auto& b : boats) if (!b->isPlayer) b->ai = new AIController(b.get(), this, cfg.skill * (0.82 + frand() * 0.36));
   for (auto& b : boats) if (b->ai) b->ai->playShifts = cfg.aiShifts;
-  if (!cfg.situation.empty() && course) { umpired = true; placeSituation(); }
+  // A fleet is not five copies of one sailor. In fleet races (four boats or more, shift play on) each helm gets a way
+  // of sailing: about half are steady all-rounders, the rest hunt shifts, chase the breeze, bang a corner, or are new to
+  // it. Drills, rules situations, match and team races keep even opponents.
+  for (auto& b : boats) if (b->ai) b->ai->seekWind = cfg.aiShifts;
+  if (cfg.aiShifts && cfg.situation.empty() && boats.size() >= 4 && cfg.mode != "match" && cfg.mode != "team" && cfg.windPattern == 0 && !std::getenv("LFX_NOPERSONA")) {
+    static const int DEAL[10] = {0, 0, 0, 0, 0, 1, 1, 2, 3, 4};
+    for (auto& b : boats) if (b->ai && !b->isPlayer) {
+      AIController& a = *b->ai; a.persona = DEAL[(unsigned)(b->id * 2654435761u >> 7) % 10];
+      if (a.persona == 1) { a.skill = std::min(1.15, a.skill * 1.06); a.seekWind = false; }
+      else if (a.persona == 2) { a.playShifts = false; a.pressThr = 0.08; }
+      else if (a.persona == 3) { a.playShifts = false; a.seekWind = false; }
+      else if (a.persona == 4) { a.skill *= 0.72; a.playShifts = false; a.seekWind = false; a.layOver = 6; }
+    }
+  }
+  if (!cfg.situation.empty() && course) { umpired = cfg.situation != "cover"; placeSituation(); }
   for (auto& b : boats) updateEnv(*b, 0, true);
 }
 Sim::~Sim() { for (auto& b : boats) delete b->ai; }
@@ -452,6 +466,10 @@ void Sim::placeSituation() {
     V2 f = dir(hS), wv = rightOf(f); Boat& wb = id == "windward" ? me : ot; Boat& lb = id == "windward" ? ot : me;
     put(lb, C, hS, v, 0); put(wb, C + wv * (loa * 0.8 + spec->beam) - f * (loa * 0.25), hS, v, 0);
     if (id == "windward") hold(upA - 13, 0, false, 45); else hold(upA + 12, 0, true, 45);
+  } else if (id == "cover") {
+    // the covering drill: the player a few lengths ahead and to windward of one boat, both beating on starboard; she
+    // sails her own race from here (and will tack away when she is in dirty air)
+    V2 f = dir(hS), wv = rightOf(f); put(me, C, hS, v, 0); put(ot, C - f * (loa * 3.0) - wv * (loa * 1.0), hS, v, 0);
   } else if (id == "astern") {
     V2 f = dir(hS); put(ot, C, hS, v * 0.6, 0); put(me, C - f * (loa * 4.5), hS, v, 0); hold(0, 0.55, false, 70);
   } else if (id == "portlay") {

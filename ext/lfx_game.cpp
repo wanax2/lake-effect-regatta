@@ -46,15 +46,30 @@ static double w180(double a) { a = std::fmod(a + 180.0, 360.0); if (a < 0) a += 
 // ---------------------------------------------------------------- drills
 // Short practice races built round one lesson: a set pattern of wind shifts (Env pattern 1-5), one coach boat or a fleet,
 // one lap, and a tip. The game keeps score of how much of each leg was sailed on the favoured tack or gybe.
-struct Drill { const char* id; const char* title; const char* tip; int pattern; int fleet; const char* focus; };
+struct Drill { const char* id; const char* title; const char* tip; int pattern; int fleet; const char* focus; const char* why = nullptr; };
 static const Drill DRILLS[] = {
-  {"headers", "Tack on the headers", "The wind swings 10 degrees each way every minute or two. Tack when you are headed.", 1, 1, "up"},
-  {"slow", "Play the slow swing", "Each swing takes a whole beat: start on the lifted tack and stay on it until it heads you.", 2, 1, "up"},
-  {"persistent", "Sail into the new wind", "The wind will keep turning one way all beat. Go first toward the side it is turning to.", 5, 1, "up"},
-  {"seabreeze", "Sea breeze: go right", "The breeze flickers but keeps veering, turning to the right. Favour the right side of the beat.", 3, 1, "up"},
-  {"front", "The front", "A front will swing the wind 35 degrees early in the race. Stay near the middle, then take the lifted tack.", 4, 1, "up"},
-  {"gybe", "Gybe on the lifts", "Downwind it is the other way round: when a shift points you above the mark, gybe.", 1, 1, "down"},
-  {"start", "Hit the line at the gun", "Seven boats. Be on the line at full speed when the gun goes.", 0, 7, "start"},
+  {"headers", "Tack on the headers", "The wind swings 10 degrees each way every minute or two. Tack when you are headed.", 1, 1, "up",
+   "on the lifted tack your bow points closer to the mark, so every metre sailed takes you further toward it. When the wind heads you, the other tack has become the lifted one. Tacking on each header keeps you on the short side of a zigzag; staying on a headed tack sails the long side."},
+  {"slow", "Play the slow swing", "Each swing takes a whole beat: start on the lifted tack and stay on it until it heads you.", 2, 1, "up",
+   "a slow swing is still an oscillation, only there is time for just one or two tacks. The lifted tack is the one to be on, and the tack comes when the wind has swung through its average and starts to head you - not at every wobble."},
+  {"persistent", "Sail into the new wind", "The wind will keep turning one way all beat. Go first toward the side it is turning to.", 5, 1, "up",
+   "when the wind keeps turning one way and does not come back, the boat nearer the new wind is lifted more and more on her final tack to the mark, while the boat that stayed on the 'lifted' tack sails a great circle round the outside. Take the header first, toward the shift, and come back on the lift."},
+  {"seabreeze", "Sea breeze: go right", "The breeze flickers but keeps veering, turning to the right. Favour the right side of the beat.", 3, 1, "up",
+   "a sea breeze veers through the afternoon (in the northern hemisphere) as the turning of the Earth catches up with it. That is a persistent shift to the right, so the right-hand side of the beat gains, whatever the small flickers say."},
+  {"front", "The front", "A front will swing the wind 35 degrees early in the race. Stay near the middle, then take the lifted tack.", 4, 1, "up",
+   "nobody knows the minute a front arrives. A boat out in a corner wins big or loses big; a boat near the middle can take the new lifted tack at once whichever way it goes. When you cannot predict a shift, keep your options open."},
+  {"gybe", "Gybe on the lifts", "Downwind it is the other way round: when a shift points you above the mark, gybe.", 1, 1, "down",
+   "downwind you want the gybe that lets you point lowest toward the mark at full speed, and that is the headed one. A lift forces you to sail higher, away from the mark, so a lift is the signal to gybe - the mirror image of the beat."},
+  {"start", "Hit the line at the gun", "Seven boats. Be on the line at full speed when the gun goes.", 0, 7, "start",
+   "a boat that crosses two seconds late at full speed loses a length; a boat on time but stopped loses five while she accelerates, and sails in everyone's dirty air afterwards. Speed at the gun matters more than the perfect spot on the line."},
+  {"laylines", "Call the layline", "Steady wind, no hints. Tack for the windward mark when you can just lay it: not early, not late.", 0, 1, "lay",
+   "the layline is where the other tack just fetches the mark. Past it, every metre is sailed for nothing and any header is a pure loss, because you can no longer use it. Short of it you need two more tacks. From a distance, tack when the mark is square abeam on the windward side; closer in, a little before."},
+  {"cover", "Cover the boat behind", "You start the beat just ahead of one boat. Stay between her and the mark, and tack when she tacks.", 0, 1, "cover",
+   "the boat ahead cannot be passed while she stays between her rival and the mark, because both then sail in the same wind and whatever shift helps one helps the other. Tack when she tacks. Sitting on her wind as well slows her and usually makes her tack away - so stay with her."},
+  {"puffs", "Ride the puffs downwind", "Gusty wind. On the run, steer for the dark patches and stay in them as long as you can.", 0, 1, "puff",
+   "downwind you sail with the puffs, so a gust that would pass in thirty seconds on a beat can carry you for minutes. Look back upwind for dark water, gybe to meet it, and bear away in it to stay with it longer; in the lulls head up a little to reach the next one."},
+  {"finish", "Finish at the favoured end", "The finish line is not square to the course. Cross it at the end that is nearer to you.", 0, 1, "finish",
+   "a finish line is rarely square. The race ends the moment any part of the boat crosses any part of the line, so the nearer end is simply a shorter race. On the last leg look at both ends early and aim for the one that is closer along your course."},
   // rules situations (Sim::placeSituation): you and one other boat, already racing and about to meet
   {"sit_port", "Port tack meets starboard", "You are on port tack. The boat coming from your right is on starboard and has right of way: pass behind her, or tack.", 0, 1, "sit"},
   {"sit_stbd", "Starboard tack: hold your course", "You are on starboard tack. The boat on port must keep clear of you: hold a steady course and watch her.", 0, 1, "sit"},
@@ -246,7 +261,11 @@ class LfxGame : public RefCounted {
   // the gun. Long races halve the sample rate instead of growing without bound.
   // ---- drills: favoured tack / gybe bookkeeping ----
   const Drill* drillOn = nullptr;
-  struct DrillStats { double upFav = 0, upAll = 0, dnFav = 0, dnAll = 0, startDelay = -1, startSpeed = 0; int tacks = 0, gybes = 0, lastTack = 0; std::string cue; } ds;
+  struct DrillStats { double upFav = 0, upAll = 0, dnFav = 0, dnAll = 0, startDelay = -1, startSpeed = 0; int tacks = 0, gybes = 0, lastTack = 0; std::string cue;
+    double layReach = -1, layTackT = -1, over = -1; int afterLay = 0;                                  // laylines: when the layline was reached, metres sailed past it, tacks after
+    double covAll = 0, covShadow = 0, covSame = 0, covAhead = 0; int covWon = 0;                         // covering
+    double pfAll = 0, pfSum = 0, pfAllC = 0, pfSumC = 0;                                               // puffs: wind had / mean wind, you and the coach boat
+    double finT = -1, finGain = 0; int finEnd = 0; bool finDone = false; } ds;                         // finishing: where on the line, which end was nearer and by how much
   // Which tack (upwind) or gybe (downwind) points closer to the next mark, and by how much (degrees; > 0 = the one you're on)
   // The wind's average direction over the last few minutes (a unit vector): what a shift is measured against
   double wavX = 0, wavZ = 0; bool wavOn = false;
@@ -349,6 +368,36 @@ class LfxGame : public RefCounted {
     Dictionary d; d["title"] = S8(std::string("Drill: ") + drillOn->title); Array L; Boat& b = *sim->player; std::string focus = drillOn->focus;
     auto pct = [](double a, double n) { return n > 1 ? a / n * 100 : -1.0; };
     double up = pct(ds.upFav, ds.upAll), dn = pct(ds.dnFav, ds.dnAll);
+    bool own = focus == "lay" || focus == "cover" || focus == "puff" || focus == "finish"; double loa = b.spec->loa;
+    if (focus == "lay") {
+      if (ds.over >= 0) {
+        L.push_back(S8(fv("You tacked for the mark %.0f m past the layline (%.1f boat lengths)", ds.over, ds.over / loa)));
+        if (ds.afterLay > 0) L.push_back(S8(fv("and still needed %d more tack%s to get round", ds.afterLay, ds.afterLay == 1 ? "" : "s")));
+        L.push_back(S8(ds.afterLay > 0 ? std::string("Not laid: you tacked onto a course that did not fetch. Go a little further before the tack") :
+                       ds.over <= loa * 2.5 ? std::string("Spot on: you laid the mark with next to nothing wasted") :
+                       ds.over <= loa * 6 ? std::string("A little late: a few lengths sailed for nothing") : std::string("Overstood: all of that was distance sailed for nothing. Tack sooner")));
+      } else L.push_back(S8(fv("You got to the mark in %d tack%s without sailing out to the layline. That keeps your options open in a shifty wind; in a steady one each extra tack costs about three lengths", ds.tacks, ds.tacks == 1 ? "" : "s")));
+    } else if (focus == "cover") {
+      if (ds.covAll > 5) {
+        L.push_back(S8(fv("You stayed upwind of her %.0f%% of the beat and on the same tack as her %.0f%%", ds.covAhead / ds.covAll * 100, ds.covSame / ds.covAll * 100)));
+        L.push_back(S8(fv("She was in your dirty air %.0f%% of the time", ds.covShadow / ds.covAll * 100)));
+      }
+      L.push_back(S8(ds.covWon > 0 ? std::string("You rounded the windward mark ahead: the cover held") : ds.covWon < 0 ? std::string("She got to the windward mark first: when she tacked away you let her go") : std::string("Neither boat reached the windward mark")));
+    } else if (focus == "puff") {
+      if (ds.pfAll > 5) {
+        double mine = ds.pfSum / ds.pfAll; L.push_back(S8(fv("On the run your wind averaged %.0f%% of the mean breeze", mine * 100)));
+        if (ds.pfAllC > 5) L.push_back(S8(fv("The coach boat's averaged %.0f%%", ds.pfSumC / ds.pfAllC * 100)));
+        L.push_back(S8(mine >= 1.06 ? std::string("Good: you spent the run in the puffs") : mine >= 1.0 ? std::string("About average: look back upwind for the dark patches and gybe to meet them") : std::string("You sailed in the lulls: when the water ahead is pale and smooth, gybe toward the dark water")));
+      } else L.push_back(S8(std::string("You did not get far enough downwind to score the run")));
+    } else if (focus == "finish") {
+      if (ds.finDone) {
+        const char* end = ds.finEnd < 0 ? "pin" : "committee boat"; bool right = ds.finEnd < 0 ? ds.finT <= 0.35 : ds.finT >= 0.65; double cost = ds.finGain * std::fabs((ds.finEnd < 0 ? 0.0 : 1.0) - ds.finT);
+        L.push_back(S8(fv("You crossed %.0f%% of the way along the line from the pin to the committee boat", ds.finT * 100)));
+        L.push_back(S8(fv("The %s end was favoured: it was %.0f m nearer", end, ds.finGain)));
+        L.push_back(S8(right ? std::string("The right end: nothing given away") : fv("That cost you about %.0f m. Pick the end as you come down the last leg, not at the line", cost)));
+      } else L.push_back(S8(std::string("You did not finish")));
+    }
+    if (!own) {
     if (focus == "start") {
       if (ds.startDelay >= 0) L.push_back(S8(fv("You crossed the line %.1f s after the gun at %.0f%% of your upwind speed", ds.startDelay, ds.startSpeed * 100)));
       L.push_back(S8(ds.startDelay < 0 ? std::string("You did not start") : ds.startDelay <= 3 && ds.startSpeed > 0.8 ? std::string("A sharp start: on time and at speed") :
@@ -362,22 +411,53 @@ class LfxGame : public RefCounted {
                                   std::string("Keep at it: when the wind keeps turning one way, the lifted tack is a trap - head toward the side it is turning to")));
     else if (main >= 0) L.push_back(S8(main >= 80 ? std::string("Sharp: you were on the right side of the shifts nearly all the time") : main >= 60 ? std::string("Good: a few shifts got away - tack (or gybe) a little sooner") :
                                   std::string("Keep at it: when the other ") + (focus == "down" ? "gybe" : "tack") + " points closer to the mark, change over"));
+    }
     for (auto& o : sim->boats) if (!o->isPlayer && o->race.finished && b.race.finished && sim->boats.size() == 2) {
       double dt = b.race.finishT - o->race.finishT; L.push_back(S8(dt <= 0 ? fv("You beat the coach boat by %.0f s", -dt) : fv("The coach boat finished %.0f s ahead", dt)));
     }
+    if (drillOn->why) L.push_back(S8(std::string("Why: ") + drillOn->why));
     d["lines"] = L; return d;
   }
   void drillTrack(double dt) {
     if (!drillOn || !sim || dt <= 0) return; Boat& b = *sim->player;
     if (sit.on) { sitTrack(dt); return; }
+    std::string fo = drillOn->focus; double nowR = sim->raceClock(); Boat* ot = sim->boats.size() > 1 ? sim->boats[1].get() : nullptr;
+    if (fo == "cover" && ot && ds.covWon == 0) {
+      if (b.race.leg == 0 && ot->race.leg == 0) {
+        ds.covAll += dt; if (sim->shadowAt(*ot) > 0.05) ds.covShadow += dt; if (ot->tack() == b.tack()) ds.covSame += dt;
+        double a = b.twdW * D2R; if ((b.x - ot->x) * std::sin(a) - (b.z - ot->z) * std::cos(a) > 0) ds.covAhead += dt;
+      } else ds.covWon = b.race.leg > 0 ? 1 : -1;
+    }
+    if (fo == "puff") {
+      auto ride = [&](Boat& q, double& all, double& sum) { if (!q.race.started || q.race.finished || std::fabs(q.twa()) * R2D < 110) return; double mw = Env::meanWindAt(q.x, q.z, sim->t).tws; if (mw > 0.3) { all += dt; sum += dt * q.twsW / mw; } };
+      ride(b, ds.pfAll, ds.pfSum); if (ot) ride(*ot, ds.pfAllC, ds.pfSumC);
+    }
+    if (fo == "finish" && b.race.finished && !ds.finDone && sim->course && !sim->course->legs.empty()) {
+      ds.finDone = true; const Course& C = *sim->course; const Leg& L = C.legs.back(); V2 ab = L.b - L.a; double l2 = ab.x * ab.x + ab.z * ab.z;
+      V2 pin = C.finA; bool aPin = std::hypot(L.a.x - pin.x, L.a.z - pin.z) < 6;
+      double t = l2 > 1 ? clampd(((b.x - L.a.x) * ab.x + (b.z - L.a.z) * ab.z) / l2, 0, 1) : 0.5; ds.finT = aPin ? t : 1 - t;   // 0 at the pin, 1 at the committee boat
+      V2 from = C.start.mid; int n = (int)C.legs.size(); if (n >= 2 && C.legs[n - 2].mark >= 0) { const Mark& M = C.marks[C.legs[n - 2].mark]; from = {M.x, M.z}; }
+      double dp = std::hypot(C.finA.x - from.x, C.finA.z - from.z), dc = std::hypot(C.finB.x - from.x, C.finB.z - from.z); ds.finEnd = dp < dc ? -1 : 1; ds.finGain = std::fabs(dp - dc);
+    }
     if (b.race.started && ds.startDelay < 0) { ds.startDelay = std::max(0.0, sim->raceClock()); Polar pol = polar(b.spec->id, std::max(2.0, b.twsW / KN)); double tgt = polarSpeed(b.spec->id, b.twsW / KN, pol.up); ds.startSpeed = tgt > 0.3 ? b.u / KN / tgt : 0; }
     bool up; double m; int lay = 0; ds.cue.clear();
     if (!favoured(b, up, m, &lay)) return;
     // (running dead downwind the wind flicks from one quarter to the other: a gybe only counts once the boat is clearly on the new one)
     int tk = b.tack(); double ta = std::fabs(b.twa()) * R2D;
-    if (ta < 165 || ds.lastTack == 0) { if (ds.lastTack != 0 && tk != ds.lastTack) { if (up) ds.tacks++; else ds.gybes++; } ds.lastTack = tk; }
+    if (ta < 165 || ds.lastTack == 0) {
+      if (ds.lastTack != 0 && tk != ds.lastTack) {
+        if (up) ds.tacks++; else ds.gybes++;
+        if (fo == "lay" && up && b.race.leg == 0) {   // the first tack made from on or past the layline is the layline call; tacks after it are repairs
+          if (ds.over < 0 && ds.layReach >= 0) { ds.over = (nowR - ds.layReach) * std::max(0.5, b.u); ds.layTackT = nowR; } else if (ds.layTackT >= 0) ds.afterLay++;
+        }
+      }
+      ds.lastTack = tk;
+    }
+    if (fo == "lay" && up && b.race.leg == 0 && ds.over < 0) { if (lay < 0) { if (ds.layReach < 0) ds.layReach = nowR; } else ds.layReach = -1; }
     if (std::fabs(m) >= 4) { if (up) { ds.upAll += dt; if (m > 0) ds.upFav += dt; } else { ds.dnAll += dt; if (m > 0) ds.dnFav += dt; } }
     const char* turn = up ? "tack" : "gybe";
+    if (fo == "lay" && up && lay <= 0) { ds.cue = "Your call: tack when you think you can just lay the mark"; return; }
+    if (fo == "cover" || fo == "puff" || fo == "finish") { ds.cue = fo == "cover" ? "Stay between her and the mark: tack when she tacks" : fo == "puff" ? "Steer for the dark water and stay in it" : "Which end of the finish line is nearer?"; return; }
     if (lay > 0) ds.cue = fv("You are laying the mark on this %s: sail for it", turn);
     else if (lay < 0) ds.cue = fv("You have reached the layline: %s for the mark", turn);
     else if (trendPref != 0) {
@@ -602,6 +682,10 @@ class LfxGame : public RefCounted {
       c.climate = false; c.live = false; c.front = false; c.seaBreeze = false; c.gustiness = std::min(c.gustiness, 0.3);
       c.shorten = false; c.courseChanges = false; if (d->fleet <= 1) c.skill = std::max(c.skill, 0.85); c.aiShifts = true;
       if (c.tws < 6) c.tws = 8;
+      std::string fo = d->focus;
+      if (fo == "puff") { c.gustiness = 0.9; c.shiftiness = std::min(c.shiftiness, 0.3); }
+      if (fo == "lay" || fo == "finish" || fo == "cover") { c.gustiness = std::min(c.gustiness, 0.2); c.shiftiness = std::min(c.shiftiness, 0.15); }
+      if (fo == "cover") { c.situation = "cover"; c.protests = false; }
       if (std::string(d->focus) == "sit") {   // a rules situation: two boats put down already racing, steady wind, penalties on the spot
         c.situation = d->id + 4; c.windPattern = 0; c.laps = 2; c.protests = false; c.gustiness = std::min(c.gustiness, 0.15); c.shiftiness = std::min(c.shiftiness, 0.15);
         c.tws = clampd(c.tws, 7, 12); c.rules = true;
@@ -615,6 +699,14 @@ class LfxGame : public RefCounted {
     catch (std::exception& e) { sim.reset(); lastError = e.what(); return false; }
     catch (...) { sim.reset(); lastError = "the race could not be set up"; return false; }
     lastCfg = c; haveLast = true;
+    if (const Drill* dq = mc.mode == "drill" ? findDrill(mc.drill) : nullptr) if (std::string(dq->focus) == "finish" && sim->course && !sim->course->legs.empty() && sim->course->legs.back().type == "finish") {
+      // the finishing drill: the line is swung 28 degrees off square, one way or the other
+      Course& C = *sim->course; Leg& L = C.legs.back(); V2 m = (L.a + L.b) * 0.5, h = (L.b - L.a) * 0.5; double ang = (((long long)nowMs() & 1) ? 1 : -1) * 28 * D2R, cs = std::cos(ang), sn = std::sin(ang);
+      V2 h2{h.x * cs - h.z * sn, h.x * sn + h.z * cs}, na = m - h2, nb = m + h2;
+      for (auto& mk : C.marks) { if (std::hypot(mk.x - L.a.x, mk.z - L.a.z) < 6) { mk.x = na.x; mk.z = na.z; } else if (std::hypot(mk.x - L.b.x, mk.z - L.b.z) < 6) { mk.x = nb.x; mk.z = nb.z; } }
+      if (std::hypot(C.finA.x - L.a.x, C.finA.z - L.a.z) < 6) { C.finA = na; C.finB = nb; } else { C.finA = nb; C.finB = na; }
+      L.a = na; L.b = nb;
+    }
     Boat& p = *sim->player; if (!p.ai) p.ai = new AIController(&p, sim.get(), 1.0);
     assistSide = p.tack(); coachText.clear(); seasonScored = false;
     timeScale = 1; autopilot = mc.aiWatch; hasHold = false; man.on = false; manualTrimT = -1e9; acc = 0; shoalT = -99; aLastT = aLt = -1; rev.clear(); turns.clear(); msHist.clear(); turnLastTack = 0; turnPending = -1; turnSampleT = -1e9;
@@ -1179,7 +1271,7 @@ class LfxGame : public RefCounted {
     Array out;
     for (auto& sr : rows) {
       Boat* o = sr.b; bool racing = sr.code == "DNF" && !o->race.finished && !sim->X(*o).excluded && !sim->heardAll;
-      Dictionary q; q["place"] = sr.place; q["sail"] = S8(o->sailNo); q["name"] = o->isPlayer ? String("You") : S8(o->name); q["me"] = o->isPlayer; q["boat"] = S8(o->spec->name);
+      Dictionary q; q["place"] = sr.place; q["sail"] = S8(o->sailNo); q["name"] = o->isPlayer ? String("You") : S8(o->ai && o->ai->persona ? o->name + " (" + o->ai->personaName() + ")" : o->name); q["me"] = o->isPlayer; q["boat"] = S8(o->spec->name);
       q["team"] = sim->cfg.mode == "team" ? sim->X(*o).team : -1;
       q["elapsed"] = S8(o->race.finished ? fmtTime(o->race.finishT) : racing ? "racing" : "");
       q["corrected"] = S8(mixed && o->race.finished ? fmtTime(o->race.corrected) : "");
@@ -1300,7 +1392,7 @@ class LfxGame : public RefCounted {
     d["wind"] = w; d["wind_n"] = n; d["wind_mean"] = Env::meanWindAt(cx, cz, t).tws / KN;
     Array boats;
     for (auto& o : sim->boats) {
-      Dictionary q; q["x"] = o->x; q["z"] = o->z; q["psi"] = o->psi; q["loa"] = o->spec->loa; q["beam"] = o->spec->beam; q["boom"] = std::fabs(o->boomAngle);
+      Dictionary q; q["x"] = o->x; q["z"] = o->z; q["psi"] = o->psi; q["loa"] = o->spec->loa; q["beam"] = o->spec->beam; q["boom"] = std::fabs(o->boomAngle); q["trim"] = o->alphaMain < 4 ? 1 : (o->alphaMain > 28 && o->mainSheet <= 0.96 && std::fabs(o->twa()) * R2D < 120) ? 2 : 0;
       q["tack"] = o->tack(); q["twa"] = o->twa() * R2D; q["me"] = o->isPlayer; q["sail"] = S8(o->sailNo); q["name"] = o->isPlayer ? String("You") : S8(o->name);
       q["penalty"] = o->race.penalty > 0; q["finished"] = o->race.finished; q["started"] = o->race.started; q["rank"] = o->race.rank; q["kn"] = o->u / KN;
       q["kite"] = o->kiteUp; q["shadow"] = sim->shadowAt(*o); q["team"] = sim->cfg.mode == "team" ? sim->X(*o).team : -1;
@@ -1319,6 +1411,7 @@ class LfxGame : public RefCounted {
     bool up = true; double m = 0;
     int lay = 0; if (favoured(b, up, m, &lay)) { d["fav"] = m; d["up"] = up; d["lay"] = lay; }
     if (trendPref != 0 && lay == 0 && !ds.cue.empty()) d["fav_text"] = S8(ds.cue);   // a wind turning one way: say so, not "headed"
+    if (drillOn && !ds.cue.empty()) { std::string fo = drillOn->focus; if (fo == "cover" || fo == "puff" || fo == "finish" || (fo == "lay" && lay <= 0)) d["fav_text"] = S8(ds.cue); }   // these drills are not about the shifts
     if (sit.on && drillOn) { d["cue"] = S8(sit.done ? std::string("Done") : std::string(drillOn->tip)); d["sit"] = true; }
     if (c && b.race.started && !b.race.finished && b.race.leg < (int)c->legs.size()) {
       const Leg& leg = c->legs[b.race.leg];

@@ -38,7 +38,7 @@ var live_t: = 0.0
 var live: = {}
 var boat_ids: Array = []
 
-const DRILLS: = [["headers", "Tack on the headers"], ["slow", "Play the slow swing"], ["persistent", "Sail into the new wind"], ["seabreeze", "Sea breeze: go right"], ["front", "The front"], ["gybe", "Gybe on the lifts"], ["start", "Hit the line at the gun"],
+const DRILLS: = [["headers", "Tack on the headers"], ["slow", "Play the slow swing"], ["persistent", "Sail into the new wind"], ["seabreeze", "Sea breeze: go right"], ["front", "The front"], ["gybe", "Gybe on the lifts"], ["start", "Hit the line at the gun"], ["laylines", "Call the layline"], ["cover", "Cover the boat behind"], ["puffs", "Ride the puffs downwind"], ["finish", "Finish at the favoured end"],
 	["sit_port", "Rules: port meets starboard"], ["sit_stbd", "Rules: you are on starboard"], ["sit_windward", "Rules: you are to windward"], ["sit_leeward", "Rules: you are to leeward"],
 	["sit_astern", "Rules: catching a boat"], ["sit_portlay", "Rules: port at the windward mark"], ["sit_markin", "Rules: inside at the mark"], ["sit_markout", "Rules: outside at the mark"]]
 const PATTERNS: = [[0, "Natural"], [1, "Oscillating, fast"], [2, "Oscillating, slow"], [3, "Sea breeze, veering"], [4, "A front: one big shift"], [5, "Persistent shift"]]
