@@ -10,6 +10,10 @@
 //   vpp all                    calibrate everything, then polars
 //
 // Build: g++ -O2 -std=c++17 -Ithird_party -o vpp tools/vpp.cpp src/physics.cpp src/platform.cpp src/geo.cpp src/depth.cpp
+// (this layout:  mkdir -p /tmp/vppinc/x && ln -sfn $PWD/ext/sim /tmp/vppinc/src; cd ext &&
+//   g++ -O2 -std=c++17 -Ithird_party -I/tmp/vppinc/x -o /tmp/vpp ../tools/vpp.cpp sim/physics.cpp sim/platform.cpp sim/geo.cpp
+//   sim/depth.cpp sim/terrainwind.cpp sim/env.cpp sim/liveweather.cpp -lpthread;  run with LFX_DATA=<a copy of data>/ .
+//   Calibrating one ORC class takes 1-4 minutes, all the polars under 2. LFX_PD=<factor> scales every hull's planing drag.)
 #include "../src/physics.h"
 #include "vpp_core.h"
 #include "json.hpp"

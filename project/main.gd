@@ -494,7 +494,7 @@ func _unhandled_input(ev: InputEvent) -> void :
 	elif ev.is_action_pressed("gust_view"): _toggle_gust()
 	elif ev.is_action_pressed("hike_out") and hud_data.get("capsized", false): game.action("right")
 	else:
-		for a in ["tack", "autotrim", "kite", "autopilot", "warp_up", "warp_down", "ctl_prev", "ctl_next", "ctl_reset", "protest", "penalty"]:
+		for a in ["tack", "autotrim", "kite", "autopilot", "coach", "warp_up", "warp_down", "ctl_prev", "ctl_next", "ctl_reset", "protest", "penalty"]:
 			if ev.is_action_pressed(a): game.action(a);break
 
 # Dragging a bar on the trim panel: the mouse's place along the bar is the new setting

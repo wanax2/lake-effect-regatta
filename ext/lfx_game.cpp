@@ -1120,6 +1120,10 @@ class LfxGame : public RefCounted {
     else if (a == "autotrim") { mc.aTrim = !mc.aTrim; manualTrimT = -1e9; toast(mc.aTrim ? "Auto-trim on" : std::string("Auto-trim off - trim with W/S") + (b.spec->jib.present ? " and Q/E" : "")); }
     else if (a == "kite") { if (b.spec->kite.present) { b.kiteUp = !b.kiteUp; toast(b.kiteUp ? "Hoisting spinnaker" : "Dropping spinnaker"); } }
     else if (a == "autopilot") { autopilot = !autopilot; if (autopilot && !b.ai) b.ai = new AIController(&b, sim.get(), 1.0); toast(autopilot ? "Autopilot on - the AI is sailing your boat" : "Autopilot off - you have the helm"); }
+    else if (a == "coach") {   // the coach's line, on or off from the water (kept for next time; a drill is coached whatever this says)
+      mc.coach = !mc.coach; mc.save(); if (!mc.coach && !drillOn) coachText.clear();
+      toast(mc.coach ? "Coach on" : drillOn ? "Coach off after this drill - a drill is always coached" : "Coach off");
+    }
     else if (a == "warp_up") setWarp(1);
     else if (a == "warp_down") setWarp(-1);
     else if (a == "right") { if (b.capsized) { b.righting(); toast("Righting the boat..."); } }

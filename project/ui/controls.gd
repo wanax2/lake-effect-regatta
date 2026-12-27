@@ -16,6 +16,7 @@ const ACTIONS: = {
 	"hike_in": ["Hike in", [KEY_F], [JOY_BUTTON_LEFT_SHOULDER]], 
 	"kite": ["Hoist / drop spinnaker", [KEY_K], [JOY_BUTTON_B]], 
 	"autopilot": ["Autopilot", [KEY_O], [JOY_BUTTON_X]], 
+	"coach": ["Coach hints on / off", [KEY_J], []], 
 	"camera": ["Camera: chase / helm / overhead", [KEY_C], [JOY_BUTTON_Y]], 
 	"cam_chase": ["Camera: chase", [KEY_1], []], 
 	"cam_helm": ["Camera: helm", [KEY_2], []], 
@@ -65,7 +66,7 @@ static var _hints: = ""
 static func hint_line() -> String:
 	if _hints == "":
 		var parts: PackedStringArray = []
-		for q in [["steer_port", "steer_stbd", "steer"], ["sheet_in", "sheet_out", "main"], ["tack", "", "tack/gybe"], ["protest", "", "protest"], ["penalty", "", "penalty"], ["camera", "", "camera"], ["chart", "", "chart"], ["autopilot", "", "autopilot"], ["warp_down", "warp_up", "warp"]]:
+		for q in [["steer_port", "steer_stbd", "steer"], ["sheet_in", "sheet_out", "main"], ["tack", "", "tack/gybe"], ["protest", "", "protest"], ["penalty", "", "penalty"], ["camera", "", "camera"], ["chart", "", "chart"], ["autopilot", "", "autopilot"], ["coach", "", "coach"], ["warp_down", "warp_up", "warp"]]:
 			var k1: = first_key(q[0]); var k2: = first_key(q[1]) if q[1] != "" else ""
 			if k1 == "" and k2 == "": continue
 			var sep: = " " if (k1.length() == 1 and k2.length() == 1 and not (k1 + k2).is_valid_identifier()) else "/"

@@ -26,6 +26,7 @@ struct Calibration { double rrLow = 1, rrHigh = 1, sail = 1, kite = 1, rms = -1;
 struct BoatSpec {
   std::string id, name, klass, desc, group;  // group: dinghy | keelboat | bigboat | offshore | multihull
   std::vector<std::string> aliases;
+  double planeDrag = 0;                      // spray and pressure drag on the plane, as a drag coefficient on the wetted area (hull.planeDrag, or by type)
   std::string rig, hullType, keelType;       // rig: cat|sloop|lateen|sprit; hullType: planing|semi|displacement|cat; keelType: dagger|centre|fin|bulb|hull
   // hull
   double loa = 4, lwl = 3.8, beam = 1.4, bwl = 1.2, tc = 0.12, draft = 0.8, freeboard = 0.4, cp = 0.55, cm = 0.72;

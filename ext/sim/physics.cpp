@@ -44,6 +44,9 @@ static SailCoef coefFor(SailType t) {
 static const double RR_FN[17] = {0, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.7, 0.8, 1.0, 1.4, 2.0};
 static const double RR_HEAVY[17] = {0, 0.0002, 0.0005, 0.0011, 0.0022, 0.0042, 0.0082, 0.017, 0.036, 0.064, 0.090, 0.108, 0.125, 0.132, 0.135, 0.135, 0.135};
 static const double RR_LIGHT[17] = {0, 0.0001, 0.0003, 0.0007, 0.0014, 0.0028, 0.0055, 0.011, 0.020, 0.031, 0.040, 0.046, 0.050, 0.050, 0.046, 0.040, 0.034};
+// Spray and pressure drag once a hull is up and planing, as a drag coefficient on its wetted area (friction itself is
+// about 0.003). By kind of hull; a class can carry its own in hull.planeDrag.
+static const double PD_DINGHY = 0.0031, PD_DINGHY_SEMI = 0.0048, PD_KEEL = 0.0013, PD_KEEL_SEMI = 0.0010, PD_CAT = 0.0020;
 static double rrBase(double fn, double sr) {
   double h = interp(RR_FN, RR_HEAVY, 17, fn), l = interp(RR_FN, RR_LIGHT, 17, fn);
   double t = (sr - 5.0) / 2.5;  // 0 heavy, 1 light
@@ -191,6 +194,12 @@ bool loadBoats(const std::string& path) {
     auto& h = e["hull"]; auto& c = e["crew"]; auto& rg = e["rig"]; auto& f = e["foils"];
     S.hullType = h.value("type", "displacement"); S.loa = h["loa"]; S.lwl = h["lwl"]; S.beam = h["beam"]; S.freeboard = h["freeboard"]; S.cp = h.value("cp", 0.55);
     S.hulls = h.value("hulls", 1); S.hullSep = h.value("hullSep", 0.0); S.hullBeam = h.value("hullBeam", 0.0);
+    {  // (the group is read further down; the JSON has it already)
+      std::string grp = e.value("group", std::string("keelboat")); bool din = grp == "dinghy", cat2 = S.hulls == 2;
+      double pd = cat2 ? PD_CAT : din ? (S.hullType == "planing" ? PD_DINGHY : PD_DINGHY_SEMI) : S.hullType == "planing" ? PD_KEEL : S.hullType == "semi" ? PD_KEEL_SEMI : 0.0;
+      S.planeDrag = h.value("planeDrag", pd);
+      if (const char* ev = std::getenv("LFX_PD")) S.planeDrag *= std::atof(ev);   // (for tuning with tools/vpp: scales it)
+    }
     S.boatMass = h["boatMass"]; S.ballast = h.value("ballast", 0.0); S.mass = h["sailingMass"]; S.draft = h.value("draft", 1.0);
     S.crew = c["n"]; S.crewMass = c["mass"]; S.trapeze = c.value("trapeze", 0); S.hikeMin = c["hikeMin"]; S.hikeMax = c["hikeMax"];
     S.rig = rg.value("type", "sloop");
@@ -595,8 +604,12 @@ void Boat::step(double dt, double hs) {
     Raw = RHO_W * GRAV * hs * hs / 16 * S.bwl * S.bwl / S.lwl * sigma * (0.25 + 0.75 * head * head) * clampd(au / 1.5, 0, 1) * S.hulls;
   }
   Rf *= 1 + heelX; Rr *= 1 + heelX;
-  resist = Rf + Rr + Raw;
-  dbgFx[2] = -(Rf + Rr + Raw) * sgn(u); FX -= (Rf + Rr + Raw) * sgn(u);
+  // On the plane: the residual-resistance curve falls away past the hump, and friction alone then let small boats run
+  // away in a breeze (a Laser at 17 knots in 25, an Optimist at 12 in 20). A planing hull throws spray and carries its
+  // weight on a trimmed bottom; both cost about as the square of the speed.
+  double Rs = S.planeDrag > 0 ? 0.5 * RHO_W * u * u * S.wetted * S.planeDrag * smooth(1.5, 3.2, Fv) : 0;
+  resist = Rf + Rr + Raw + Rs;
+  dbgFx[2] = -resist * sgn(u); FX -= resist * sgn(u);
   // foils: keel/centreboard and rudder with local inflow (yaw rate), heel tilt and keel downwash on the rudder
   double ue = std::max(0.08, au), sgnU = u < -0.05 ? -1 : 1;
   double brd = S.hasBoard() ? (0.3 + 0.7 * board) : 1;

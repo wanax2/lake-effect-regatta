@@ -46,8 +46,14 @@ def orc_targets_j(p):
 ILCA7_TARGETS = {'source': 'Lake Effect estimate for ILCA 7 (Day et al. 2017 VPP angles, GNSS race VMGs, class figures)',
                  'tws': [6, 8, 10, 12, 14, 16, 20],
                  'beat_angle': [45, 44, 43, 43, 43.5, 44, 45], 'beat_vmg': [2.4, 2.95, 3.3, 3.5, 3.6, 3.64, 3.6],
-                 'run_vmg': [2.95, 3.6, 4.15, 4.7, 5.3, 5.9, 7.0], 'gybe_angle': [160, 165, 170, 172, 172, 172, 168],
-                 'bsp': {'90': [4.0, 4.9, 5.8, 7.0, 8.2, 9.4, 11.2]}}
+                 'run_vmg': [2.95, 3.6, 4.15, 4.7, 5.3, 5.9, 6.6], 'gybe_angle': [160, 165, 170, 172, 172, 172, 168],
+                 # (alpha 38: reaching speeds in a breeze brought down to what Laser sailors log - about 12 knots at
+                 # best in 20, 13-14 in 25 - and a broad-reach row added so the calibration sees the planing peak)
+                 'bsp': {'90': [4.0, 4.9, 5.8, 6.8, 7.8, 8.8, 10.4], '120': [None, None, None, None, None, 7.6, 11.6]}}
+
+# Spray and pressure drag on the plane (hull.planeDrag), where a class needs other than its kind's default in
+# physics.cpp: prams and old heavy shapes pay more, the modern light singlehanders less.
+PLANE_DRAG = {'optimist': 0.022, 'sunfish': 0.0045, 'comet': 0.006, 'thistle': 0.0042, 'rsaero7': 0.0022, 'melges14': 0.0022, 'viper640': 0.0020}
 
 # ---------------------------------------------------------------- class table
 # Each entry: research key, our id, group, rig, hull type, plus estimates for fields research lacks.
@@ -266,6 +272,7 @@ for k in B:
         'estimated': est,
         'sources': r.get('sources', [])[:4],
     }
+    if k['id'] in PLANE_DRAG: ent['hull']['planeDrag'] = PLANE_DRAG[k['id']]
     if typ == 'd':
         bt, span, chord, x = k['board']
         ent['foils']['keel'] = {'type': bt, 'span': span, 'chord': chord, 'x': x}
