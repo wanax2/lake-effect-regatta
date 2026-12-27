@@ -83,7 +83,7 @@ static bool demSample(double lat, double lon, double& H, double& z0) {
 // The DEM is a surface model: over woods it follows the tree tops. Its roughness channel says where the canopy is
 // (small-scale relief of a metre or more), and up to 10 m of canopy is taken off, so the game's own trees stand
 // on the ground rather than on a plateau of tree tops.
-static bool demGroundAbs(double lat, double lon, double& H, double* canopy = nullptr) {
+static bool demGroundAbs(double lat, double lon, double& H, double* canopy = nullptr, double* towers = nullptr) {
   int la = (int)std::floor(lat), lo = (int)std::floor(lon);
   static thread_local DemTile* lt = nullptr; static thread_local int lk = -1;
   if (lk != dkey(la, lo)) { lt = demTile(la, lo); lk = dkey(la, lo); }
@@ -94,13 +94,13 @@ static bool demGroundAbs(double lat, double lon, double& H, double* canopy = nul
   size_t k[4] = {(size_t)j * t->w + i, (size_t)j * t->w + i + 1, (size_t)(j + 1) * t->w + i, (size_t)(j + 1) * t->w + i + 1};
   for (int q = 0; q < 4; q++) if (t->H[k[q]] == 0) return false;   // blanked: far from any water
   if (!canopy) { H = 0; for (int q = 0; q < 4; q++) H += w[q] * (t->H[k[q]] / 2.0 - 100); return true; }
-  static float CAN[256]; static std::once_flag once;
+  static float CAN[256], TOW[256]; static std::once_flag once;
   std::call_once(once, [] { for (int v = 0; v < 256; v++) {
-    double sd = Z0W * std::pow(1e4, v / 255.0) / 0.3, c = clampd((sd - 0.6) / 0.6, 0, 1);   // the z0 code holds 0.3 x the relief
-    CAN[v] = (float)(10.0 * c * c * (3 - 2 * c)); } });
-  H = 0; double cn = 0;
-  for (int q = 0; q < 4; q++) { H += w[q] * (t->H[k[q]] / 2.0 - 100); cn += w[q] * CAN[t->Z[k[q]]]; }
-  *canopy = cn;
+    double sd = Z0W * std::pow(1e4, v / 255.0) / 0.3, c = clampd((sd - 0.6) / 0.6, 0, 1), u = clampd((sd - 3.5) / 2.0, 0, 1);   // the z0 code holds 0.3 x the relief
+    CAN[v] = (float)(10.0 * c * c * (3 - 2 * c)); TOW[v] = (float)(u * u * (3 - 2 * u)); } });
+  H = 0; double cn = 0, tw = 0;
+  for (int q = 0; q < 4; q++) { H += w[q] * (t->H[k[q]] / 2.0 - 100); cn += w[q] * CAN[t->Z[k[q]]]; tw += w[q] * TOW[t->Z[k[q]]]; }
+  *canopy = cn; if (towers) *towers = tw;
   return true;
 }
 // level of the nearest water in DEM metres, from a grid of nodes 3 km apart (each: the lowest DEM surface found on
@@ -117,7 +117,7 @@ static bool demWaterLevel(double x, double z, double& wl) {
     if (it == nodes.end()) {
       double px = (ix + a) * C, pz = (iz + b) * C, best = 1e9;
       for (double r = 0; r <= 9600 && best > 1e8; r = r == 0 ? 300 : r * 2) {
-        int n = r == 0 ? 1 : 16;
+        int n = r == 0 ? 1 : std::max(16, (int)(2 * PI * r / 250));   // (close enough together not to step over a lake a kilometre wide)
         for (int q = 0; q < n; q++) {
           double qx = px + r * std::cos(q * 2 * PI / n), qz = pz + r * std::sin(q * 2 * PI / n);
           if (Geo::signedDist(qx, qz).sd < 60) continue;
@@ -135,11 +135,21 @@ static bool demWaterLevel(double x, double z, double& wl) {
 }
 bool ground(double x, double z, double& h, double* cover) {
   static const bool off = std::getenv("LFX_NODEMLAND") != nullptr; if (off) return false;   // (to compare with the generated hills)
-  double la, lo, H, wl, cn; Geo::toLL(x, z, la, lo);
-  if (!demGroundAbs(la, lo, H, &cn) || !demWaterLevel(x, z, wl)) return false;
+  double la, lo, H, wl, cn, tw; Geo::toLL(x, z, la, lo);
+  if (!demGroundAbs(la, lo, H, &cn, &tw) || !demWaterLevel(x, z, wl)) return false;
   h = H - wl; h -= std::min(cn, 0.6 * std::max(h, 0.0));   // (a town's roofs are rough too: never take most of a low shore away)
-  // a city centre: the model has measured the towers, not the streets. Inside the skylines listed in landmarks.json
-  // the ground is taken as the low end of what the model shows within 360 m (streets, parks, the river)
+  // A city centre: the model has measured the towers, not the streets. Where the relief inside a cell is several
+  // metres and the land at large is flat (a mountainside is rough too, but it slopes), and inside the skylines listed
+  // in landmarks.json, the ground is taken as the low end of what the model shows within 360 m: streets, parks, quays.
+  const double ky = 110574, kxl = 111320 * std::cos(la * D2R);
+  double u = 0;
+  if (tw > 0.02) {
+    double e0, e1, n0, n1;
+    if (demGroundAbs(la, lo + 480 / kxl, e1) && demGroundAbs(la, lo - 480 / kxl, e0) && demGroundAbs(la + 480 / ky, lo, n1) && demGroundAbs(la - 480 / ky, lo, n0)) {
+      double sl = std::hypot(e1 - e0, n1 - n0) / 960, f = 1 - clampd((sl - 0.07) / 0.08, 0, 1);
+      u = tw * f * f * (3 - 2 * f);
+    }
+  }
   static std::vector<std::array<double, 3>> cities; static std::once_flag once;
   std::call_once(once, [] {
     try { json L = json::parse(readFile(dataPath("landmarks.json")));
@@ -148,14 +158,14 @@ bool ground(double x, double z, double& h, double* cover) {
   });
   for (auto& c : cities) {
     if (std::fabs(la - c[0]) > 0.06) continue;
-    double dn = (la - c[0]) * 110574, de = (lo - c[1]) * 111320 * std::cos(la * D2R), q = std::hypot(dn, de) / c[2];
+    double q = std::hypot((la - c[0]) * ky, (lo - c[1]) * kxl) / c[2];
     if (q >= 1.3) continue;
-    double u = 1 - clampd((q - 0.8) / 0.5, 0, 1); u = u * u * (3 - 2 * u);
+    double v = 1 - clampd((q - 0.8) / 0.5, 0, 1); u = std::max(u, v * v * (3 - 2 * v)); break;
+  }
+  if (u > 0.01) {
     double v[49], t; int n = 0;
-    for (int b = -3; b <= 3; b++) for (int a = -3; a <= 3; a++) if (demGroundAbs(la + b * 120.0 / 110574, lo + a * 120.0 / (111320 * std::cos(la * D2R)), t)) v[n++] = t;
-    if (n < 8) break;
-    std::nth_element(v, v + n / 10, v + n);
-    h = h * (1 - u) + std::min(h, std::max(v[n / 10] - wl, 1.0)) * u; break;
+    for (int b = -3; b <= 3; b++) for (int a = -3; a <= 3; a++) if (demGroundAbs(la + b * 120.0 / ky, lo + a * 120.0 / kxl, t)) v[n++] = t;
+    if (n >= 8) { std::nth_element(v, v + n / 10, v + n); h = h * (1 - u) + std::min(h, std::max(v[n / 10] - wl, 1.0)) * u; }
   }
   if (cover) {
     // the tiles are blank more than about 10 km from the water each one knows of, and that edge can cut across land

@@ -94,7 +94,7 @@ class AIController {
  private:
   Boat* b; Sim* sim;
   double react, thinkT = 0, twdS = 0, twsS = 0, meanTwd = 0, trimErr = 0, angleNoise = 0, noiseT = 0;
-  double hdrT = 0, hdrLast = 0, devPosT = -1e9, devNegT = -1e9;   // how long the present header has lasted; when the wind was last right / left of its mean
+  double hdrT = 0, hdrLast = 0, devPosT = -1e9, devNegT = -1e9, pressT = 0, pressLast = -1e9, pressGain = 0;   // how long the present header has lasted; when the wind was last right / left of its mean
   int turnTo = 0; double turnT = -100; std::string turnWhy;   // a tack/gybe decided on and not yet made
   double lastManeuver = -100, noTackUntil = 0, maneuverT0 = 0, recoverUntil = 0, leeAvg = 3, kiteChangeT = -100;
   int turnDir = 0, fromSide = 0, maneuverKind = 0;  // 1 tack, 2 gybe, 3 big turn

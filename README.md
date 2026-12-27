@@ -9,7 +9,7 @@ Status: alpha. Each tagged commit (`alpha4` ... ) is a build that was played.
 ## What is in it
 
 - Buoy races, a season, distance races, time trials, match and team racing, free sailing.
-- 73 venues; dinghies, keelboats, big boats, offshore boats and multihulls, scored one-design or on handicap
+- 73 venues, with real hills from satellite elevation data; dinghies, keelboats, big boats, offshore boats and multihulls, scored one-design or on handicap
   (PHRF / Portsmouth).
 - Racing rules with penalties, protests and a hearing.
 - A sailing school: lessons on how a race works, the right-of-way rules and tactics, with questions, drills and
@@ -52,4 +52,5 @@ Written with Claude (Anthropic).
 
 ## Licence
 
-No licence has been chosen yet: all rights reserved for now.
+The code in this repository is under the MIT licence (see `LICENSE`): anyone may use, change and share it, provided the
+copyright notice stays with it. The game data in the release zips keeps the terms of its sources, listed under Credits.

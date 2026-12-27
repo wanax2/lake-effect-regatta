@@ -125,10 +125,13 @@ static bool legClear(V2 a, V2 b, double margin) {
   for (double s = 0; s <= L; s += 10) if (Geo::structureAt(a.x + (b.x - a.x) * s / L, a.z + (b.z - a.z) * s / L)) return false;   // breakwaters and piers are narrow
   return true;
 }
-static std::unique_ptr<Course> buildBuoyCourse(const Port& port, const BoatSpec& spec, double twd, int laps, int fleetN, double courseScale, const std::string& courseType) {
+static std::unique_ptr<Course> buildBuoyCourse(const Port& port, const BoatSpec& spec, double twd, int laps, int fleetN, double courseScale, const std::string& courseType, double tws = 12) {
   V2 up = upVec(twd), rt = rightOf(up);
   // leg length from the class's upwind speed: about 9 minutes per beat at 12 knots for a medium course
-  double L = clampd(polarUpVmg(spec.id, 12) * KN * 560 / 0.8, 600, 2600) * (courseScale > 0 ? courseScale : 1);
+  // The race committee sets the legs for the breeze it has: about nine minutes' beat. In light air that is a short course
+  // (a third of the length at 4 knots), so the race still ends inside its time limit.
+  double wk = std::getenv("LFX_FIXLEG") ? 12 : clampd(tws, 3.5, 12);
+  double L = clampd(polarUpVmg(spec.id, wk) * KN * 560 / 0.8, wk < 7 ? 300 : 600, 2600) * (courseScale > 0 ? courseScale : 1);
   NEED_DEPTH = spec.draft * 2 + 1.5;
   double lineLen = std::max(80.0, fleetN * spec.loa * 2.3 + 40);
   V2 lw = Geo::findWater(port.lx, port.lz, spec.draft + 1.2);
@@ -343,7 +346,7 @@ Sim::Sim(const SimConfig& c) : cfg(c) {
   if (team && (cfg.courseType.rfind("dig", 0) != 0)) cfg.courseType = "dig_n";
   if (match && cfg.courseType != "wl" && cfg.courseType != "wlg") cfg.courseType = "wl";
   if (match) cfg.seqLen = 300;   // match racing: warning at 5:00, entry at the preparatory signal (4:00)
-  if (buoyLike) course = buildBuoyCourse(*port, *spec, cfg.twd, cfg.mode == "trial" ? cfg.laps : cfg.laps, fleetN + 1, cfg.courseScale * (match ? 0.6 : team ? 0.55 : 1), cfg.mode == "trial" ? std::string("wl") : cfg.courseType);
+  if (buoyLike) course = buildBuoyCourse(*port, *spec, cfg.twd, cfg.mode == "trial" ? cfg.laps : cfg.laps, fleetN + 1, cfg.courseScale * (match ? 0.6 : team ? 0.55 : 1), cfg.mode == "trial" ? std::string("wl") : cfg.courseType, cfg.tws);
   if (buoyLike && course) {   // re-lay it to the wind on the course area itself (terrain bends the wind away from the harbour's)
     for (int it = 0; it < 3; it++) {
       const StartLine& sl = course->start; V2 c2 = sl.mid + sl.up * (course->length > 0 ? std::min(400.0, course->length * 0.3) : 150.0);
@@ -351,7 +354,7 @@ Sim::Sim(const SimConfig& c) : cfg(c) {
       double w = wrap360(std::atan2(sx, sz) * R2D);
       if (std::fabs(wrapPi((w - cfg.twd) * D2R)) * R2D < 4) break;
       cfg.twd = w;
-      course = buildBuoyCourse(*port, *spec, cfg.twd, cfg.mode == "trial" ? cfg.laps : cfg.laps, fleetN + 1, cfg.courseScale * (match ? 0.6 : team ? 0.55 : 1), cfg.mode == "trial" ? std::string("wl") : cfg.courseType);
+      course = buildBuoyCourse(*port, *spec, cfg.twd, cfg.mode == "trial" ? cfg.laps : cfg.laps, fleetN + 1, cfg.courseScale * (match ? 0.6 : team ? 0.55 : 1), cfg.mode == "trial" ? std::string("wl") : cfg.courseType, cfg.tws);
     }
   }
   if (cfg.mode == "distance") for (auto& d : distanceRaces()) if (d.id == cfg.distanceRace) course = buildDistanceCourse(d, cfg.twd, fleetN + 1, *spec);

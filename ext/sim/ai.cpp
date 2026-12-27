@@ -260,6 +260,24 @@ void AIController::navTo(V2 T, double layMargin, bool allowShiftTacks) {
       // (and only with open water round her: a tack in a pack of boats means crossings, and crossings mean fouls)
       if (hdrT > 3 && std::fabs(rel) < upA * 0.75 && clearOfOthers(loa * 7 + 15)) { s = -s; sticky = true; hdrT = 0; reason = "Headed: tack onto the lifted tack"; }
     }
+    // More wind on the other side. Under a high shore, or with a breeze filling from one side, the wind on the two sides
+    // of the beat can differ by a third, and in light air that is worth more than any shift. Every two seconds she
+    // compares the mean wind (no puffs) over the next few hundred metres of this tack with the same stretch of the
+    // other one, and after ten seconds of a clear difference goes where the wind is.
+    if (shiftPlay && !carry && s == b->tack() && canManeuver && b->race.started && dist > loa * 16 && std::fabs(rel) < upA * 0.6) {
+      if (now - pressLast >= 2) {
+        double dtp = clampd(now - pressLast, 0, 2.5); pressLast = now;
+        double reach = clampd(dist * 0.5, loa * 10, 450), mine = 0, other = 0;
+        for (int k = 1; k <= 3; k++) {
+          double r = reach * k / 3, a1 = (twdS - s * upA) * D2R, a2 = (twdS + s * upA) * D2R;
+          mine += Env::meanWindAt(b->x + std::sin(a1) * r, b->z - std::cos(a1) * r, sim->t).tws;
+          other += Env::meanWindAt(b->x + std::sin(a2) * r, b->z - std::cos(a2) * r, sim->t).tws;
+        }
+        pressGain = (other - mine) / std::max(0.3, mine);
+        pressT = pressGain > 0.12 && (other - mine) / 3 > 0.25 ? pressT + dtp : 0;
+      }
+      if (pressT >= 10 && now - lastManeuver > 45 && clearOfOthers(loa * 7 + 15)) { s = -s; sticky = true; pressT = 0; reason = "More wind on the other side: tack"; }
+    } else if (s != b->tack()) pressT = 0;
     // dirty air: sitting in another boat's wind shadow for a while, tack away for clear air if we are free to
     double dtAI = clampd(now - dirtyLast, 0, 0.5); dirtyLast = now;
     if (b->race.started && (sim->shadowAt(*b) > 0.07 || sim->bendAt(*b) > 3.5)) dirtyT += dtAI; else dirtyT = std::max(0.0, dirtyT - 2 * dtAI);
