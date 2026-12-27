@@ -96,7 +96,10 @@ func _tell(x: float, y: float, d: Dictionary) -> void :
 			var rc: Color = T.LINE if not active else (Color("d0262b") if sd < 0 else Color("1f9d4c"))
 			draw_polyline(PackedVector2Array([Vector2(lx, yy), p1, p2]), rc, 2.2 * K, true)
 	_txt(x + 60 * K, y + 2 * K, d.name, 10, T.DIM, 1, true)
-	_txt(x + 60 * K, y + 17 * K, d.state, 11, T.LINE if not active else _lvl(int(d.level)), 1, true)
+	_txt(x + 60 * K, y + 15 * K, d.state, 11, T.LINE if not active else _lvl(int(d.level)), 1, true)
+	# what to do about it, in two words (the red streamer is the windward one, the green the leeward)
+	var todo: String = {"LUFF": "sheet in", "LIGHT": "in a touch", "TIGHT": "ease a touch", "STALL": "ease out", "EASED": "right out"}.get(String(d.state), "")
+	if active and todo != "": _txt(x + 60 * K, y + 29 * K, todo, 9, T.DIM, 1, false)
 
 func hit_at(p: Vector2) -> Dictionary:
 	for k in hits:
@@ -117,7 +120,9 @@ func _trim_panel(H: float) -> void :
 	var px: = 16 * K; var py: = H - ph - 16 * K
 	_box(Rect2(px, py, pw, ph), T.PANEL2, 10)
 	var y: = py + 10 * K
-	_txt(px + 12 * K, y, "TELL-TALES", 10, T.DIM, 0, true);y += 20 * K
+	_txt(px + 12 * K, y, "TELL-TALES", 10, T.DIM, 0, true)
+	_txt(px + 100 * K, y, "red: windward", 9, Color("e0555a"), 0, false);_txt(px + 190 * K, y, "green: leeward", 9, Color("3fbf6f"), 0, false)
+	y += 20 * K
 	for i in tells.size(): _tell(px + 14 * K + i * 92 * K, y, tells[i])
 	y += 44 * K
 	var cols: = [Color("cdd7df"), T.ACC, T.BLUE, T.BAD]

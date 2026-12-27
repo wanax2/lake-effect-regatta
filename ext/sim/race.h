@@ -40,6 +40,7 @@ struct SimConfig {
   bool protests = true;                   // fleet racing: fouls are settled by protests and a hearing (false: on-the-spot penalties, as with umpires)
   bool shorten = true, courseChanges = true;   // the committee may shorten (S flag) or move the windward mark (C flag)
   std::string situation;                  // a set rules situation (Sim::placeSituation): boats start under way, already racing
+  uint32_t playerHull = 0;                // the player's hull colour (0xRRGGBB); 0 = the class colour
   bool aiShifts = true;                   // the AI boats tack on headers and gybe on lifts (false: they sail to the laylines, as before alpha 22)
   int windPattern = 0;                    // a set shift pattern (Env::Conditions::pattern); 0 = natural shifts
 };

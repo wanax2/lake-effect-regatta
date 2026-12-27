@@ -84,8 +84,9 @@ var aq_hold: = 0.0
 
 
 
-var opt: = {"shot": "", "screen": "", "tab": "", "frames": 40, "warm": 0.0, "set": "", "cam": "", "gfx": -1, "hud": "", "wx": "", "kite": "", "backdrop": "", "view": "", "orbit": "", "perf": "", "run": 0.0, "gust": "", "tcam": "", "pick": "", "find": "", "rvt": -1e9, "click": "", "lesson": "", "answer": -1, "v2d": "", "tilt": ""}
+var opt: = {"shot": "", "screen": "", "tab": "", "frames": 40, "warm": 0.0, "set": "", "cam": "", "gfx": -1, "hud": "", "wx": "", "kite": "", "backdrop": "", "view": "", "orbit": "", "perf": "", "run": 0.0, "gust": "", "tcam": "", "pick": "", "find": "", "rvt": -1e9, "click": "", "lesson": "", "answer": -1, "v2d": "", "tilt": "", "twa": 0.0}
 var frame: = 0
+var _dev_hdg: = 0.0
 
 func _ready() -> void :
 	for a in OS.get_cmdline_user_args():
@@ -324,6 +325,7 @@ func _process(dt: float) -> void :
 		St.LOADING:
 			loading_frames += 1
 			if loading_frames >= 3 and _begin_race():
+				if float(opt.twa) > 0.0: _dev_twa(float(opt.twa))
 				var warm: float = opt.warm
 				while warm > 0.0: game.step(2.0);warm -= 2.0
 				_frame(0.0)
@@ -618,10 +620,29 @@ func _backdrop_clear() -> void :
 	if st == St.MENU or st == St.BOOT: backdrop.visible = true
 
 func _menu_cfg_changing(key: String) -> void :
-	if key == "boat" and bview != null:
+	if key in ["boat", "hullPaint", "stripePaint", "boatName"] and bview != null:
 		b_swap = true;b_wait = 0.3
 	elif key in ["port", "distanceRace", "mode", "boat", "tod", "season", "seasonRaces"]:
 		_backdrop_clear();b_wait = 0.7
+
+# Test shots only (--twa=155): put the player's boat on a given true wind angle before the picture is taken, and, with
+# LFX_SUNREL=<degrees off the bow>,<elevation>, put the sun somewhere known relative to her.
+func _dev_twa(target: float) -> void :
+	var before: float = absf(float(game.hud().twa))
+	game.set_input(0.6, 0, 0, 0, 0, false)
+	for i in 8: game.step(0.25)
+	var sgn: float = 1.0 if absf(float(game.hud().twa)) > before else -1.0
+	for i in 600:
+		var e: float = target - absf(float(game.hud().twa))
+		if absf(e) < 1.5: break
+		game.set_input(clampf(e * 0.04, -0.7, 0.7) * sgn, 0, 0, 0, 0, false);game.step(0.25)
+	game.set_input(0, 0, 0, 0, 0, false)
+	for i in 80: game.step(0.25)
+	var h: Dictionary = game.hud()
+	print("DEV twa %.0f (%.2f rad) heading %.0f speed %.1f" % [float(h.twa), float(h.twa_rad), float(h.heading), float(h.speed)])
+	_dev_hdg = float(h.heading)
+	var rel: PackedFloat64Array = OS.get_environment("LFX_SUNREL").split_floats(",", false)
+	if rel.size() == 2 and view and view.world and view.world.sky: view.world.sky._dev_sun = PackedFloat64Array([float(h.heading) + rel[0], rel[1]])
 
 func set_cfg(d: Dictionary) -> void :
 	_backdrop_clear();b_wait = 0.7;game.set_cfg(d)
@@ -738,6 +759,7 @@ func _soak() -> void :
 func _shots() -> void :
 	if float(opt.run) > 0.0: _soak();return
 	if opt.shot == "" or st == St.BOOT or st == St.LOADING: return
+	RenderingServer.render_loop_enabled = frame < 3 or frame >= int(opt.frames) - 8   # (a still needs only its last frames drawn: software rendering is slow)
 	if frame == 12:
 		match opt.screen:
 			"chart": _set_big_map(true)
@@ -770,4 +792,12 @@ func _shots() -> void :
 		if opt.perf == "true":
 			var v: Node3D = view if view else bview
 			if v: print("STATS ", v.stats())
+		# LFX_SUNSWEEP="az:el;az:el;..." (azimuth off the bow after --twa): the same picture again with the sun moved, as <shot>_0.png, _1 ...
+		var sweep: PackedStringArray = OS.get_environment("LFX_SUNSWEEP").split(";", false)
+		for k in sweep.size():
+			if not (view and view.world and view.world.sky): break
+			var sq: PackedFloat64Array = sweep[k].split_floats(":")
+			view.world.sky._dev_sun = PackedFloat64Array([_dev_hdg + sq[0], sq[1]])
+			for i in 6: await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(String(opt.shot).get_basename() + "_%d.png" % k)
 		get_tree().quit()

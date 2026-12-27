@@ -95,12 +95,14 @@ struct MenuCfg {
   int seasonRaces = 6, crewMode = 0;
   std::string courseType = "wl", teamCourse = "dig_n", startFlag = "P"; bool scp = false, protests = true, aiShifts = true; int teamSize = 3;
   int windPattern = 0; std::string drill = "headers";
+  int hullPaint = 0, stripePaint = 0; std::string boatName;   // the player's own livery: hull and stripe colours (0xRRGGBB, 0 = as the class comes / none) and a name for the transom
   std::string extra = "{}";   // the Godot shell's own settings (graphics, audio, keys), kept as JSON text
   json toJson() const {
     return {{"mode", mode}, {"boat", boat}, {"season", season}, {"distanceRace", distanceRace}, {"port", port}, {"windDir", windDir}, {"tws", tws}, {"gust", gust}, {"shift", shift},
             {"fleet", fleet}, {"skill", skill}, {"clen", clen}, {"laps", laps}, {"tod", tod}, {"rules", rules}, {"twoTurns", twoTurns}, {"aTrim", aTrim}, {"aHike", aHike}, {"aHelm", aHelm}, {"aLay", aLay},
             {"aiWatch", aiWatch}, {"aiSteer", aiSteer}, {"aiTactics", aiTactics}, {"aiStart", aiStart}, {"coach", coach}, {"seaBreeze", seaBreeze}, {"front", front}, {"mixed", mixed}, {"seasonRaces", seasonRaces}, {"crewMode", crewMode}, {"climate", climate},
-            {"courseType", courseType}, {"teamCourse", teamCourse}, {"startFlag", startFlag}, {"scp", scp}, {"protests", protests}, {"aiShifts", aiShifts}, {"teamSize", teamSize}, {"liveWx", liveWx}, {"liveDay", liveDay}, {"liveHour", liveHour}, {"autoQ", autoQ}, {"windPattern", windPattern}, {"drill", drill}};
+            {"courseType", courseType}, {"teamCourse", teamCourse}, {"startFlag", startFlag}, {"scp", scp}, {"protests", protests}, {"aiShifts", aiShifts}, {"teamSize", teamSize}, {"liveWx", liveWx}, {"liveDay", liveDay}, {"liveHour", liveHour}, {"autoQ", autoQ}, {"windPattern", windPattern}, {"drill", drill},
+            {"hullPaint", hullPaint}, {"stripePaint", stripePaint}, {"boatName", boatName}};
   }
   void fromJson(const json& j) {
     auto S = [&](const char* k, std::string& v) { if (j.contains(k) && j[k].is_string()) v = j[k].get<std::string>(); };
@@ -111,6 +113,8 @@ struct MenuCfg {
     D("fleet", fleet); D("skill", skill); I("clen", clen); I("laps", laps); I("tod", tod); B("rules", rules); B("twoTurns", twoTurns); B("aTrim", aTrim); B("aHike", aHike); B("aHelm", aHelm); B("aLay", aLay);
     B("aiWatch", aiWatch); B("aiSteer", aiSteer); B("aiTactics", aiTactics); B("aiStart", aiStart); B("coach", coach); B("seaBreeze", seaBreeze); B("front", front); B("mixed", mixed); I("seasonRaces", seasonRaces); I("crewMode", crewMode); B("climate", climate);
     S("courseType", courseType); S("teamCourse", teamCourse); S("startFlag", startFlag); B("scp", scp); B("protests", protests); B("aiShifts", aiShifts); I("teamSize", teamSize); B("liveWx", liveWx); I("liveDay", liveDay); I("liveHour", liveHour); B("autoQ", autoQ); I("windPattern", windPattern); S("drill", drill);
+    I("hullPaint", hullPaint); I("stripePaint", stripePaint); S("boatName", boatName);
+    hullPaint &= 0xffffff; stripePaint &= 0xffffff; if (boatName.size() > 20) boatName.resize(20);
     windPattern = std::max(0, std::min(5, windPattern)); if (!findDrill(drill)) drill = "headers";
     liveDay = std::max(-1, std::min(6, liveDay)); liveHour = std::max(0, std::min(23, liveHour)); if (tod < 0 || tod >= NTOD) tod = 0;
     if (Env::monthOf(season) < 0 || season.size() != 3) { int m = Env::monthOf(season); season = M3[m >= 0 && m < 12 ? m : 6]; }
@@ -686,7 +690,7 @@ class LfxGame : public RefCounted {
     if (careerOn()) { c.fleet = stage().fleet; c.skill = stage().skill; c.mixed = false; c.aiShifts = true; c.laps = career.stage == 0 ? 1 : 2; if (career.stage < 2) c.courseScale = CLEN[0]; }   // club racing: short courses
     c.rules = mc.rules; c.penaltyTurns = mc.twoTurns ? 2 : 1;
     c.seqLen = c.mode == "distance" ? 120 : (boatSpec(c.boat).isDinghy() || boatSpec(c.boat).isCat()) && mc.startFlag == "P" ? 120 : 180;
-    c.courseType = c.mode == "team" ? mc.teamCourse : mc.courseType; c.startFlag = mc.startFlag; c.penaltyKind = mc.scp ? "scp" : "turns"; c.protests = mc.protests; c.teamSize = mc.teamSize; c.aiShifts = mc.aiShifts;
+    c.courseType = c.mode == "team" ? mc.teamCourse : mc.courseType; c.startFlag = mc.startFlag; c.penaltyKind = mc.scp ? "scp" : "turns"; c.protests = mc.protests; c.teamSize = mc.teamSize; c.aiShifts = mc.aiShifts; c.playerHull = (uint32_t)mc.hullPaint;
     if (c.mode == "match" || c.mode == "team") { c.mixed = false; c.penaltyKind = "turns"; c.penaltyTurns = 1; c.startFlag = c.mode == "match" ? "P" : c.startFlag; }
     if (dr) c.distanceRace = dr->id;
     c.season = mc.season; c.tod = TOD[std::max(0, std::min(NTOD - 1, mc.tod))];
@@ -1067,6 +1071,7 @@ class LfxGame : public RefCounted {
     if (!booted || sim) return Ref<RefCounted>();
     int port = racePort(); if (port < 0) return Ref<RefCounted>(); syncRegion();
     SimConfig c; c.mode = "free"; c.boat = mc.boat; c.port = port; c.fleet = 0; c.mixed = false; c.front = false; c.seaBreeze = false; c.protests = false;
+    c.playerHull = (uint32_t)mc.hullPaint;
     auto it = AUTO_WIND.find(Geo::ports[port].lake); c.twd = mc.windDir >= 1 && mc.windDir <= 8 ? (mc.windDir - 1) * 45 : (it == AUTO_WIND.end() ? 240 : it->second);
     c.tws = clampd(mc.tws, 6, 14); c.gustiness = mc.gust; c.shiftiness = mc.shift; c.season = mc.season; c.tod = TOD[std::max(0, std::min(NTOD - 1, mc.tod))]; c.skill = 0.8;
     std::shared_ptr<Sim> s;
@@ -1153,7 +1158,9 @@ class LfxGame : public RefCounted {
     Dictionary h; if (!sim) return h;
     Boat& b = *sim->player; const BoatSpec& Sp = *b.spec; Course* c = sim->course.get();
     double twa = b.twa() * R2D, tws = b.twsW / KN;
-    std::string vmgL = "VMG"; double vmg = b.sog * std::cos(b.cog - b.twdW * D2R) / KN;
+    // (with no mark to aim at, VMG is ground made along the wind: up it on the wind, down it off the wind, and a positive
+    // number either way - "-3.5" on a broad reach read like something was wrong)
+    double vmg = b.sog * std::cos(b.cog - b.twdW * D2R) / KN; std::string vmgL = std::fabs(twa) > 90 ? "VMG DOWN" : "VMG UP"; if (std::fabs(twa) > 90) vmg = -vmg;
     V2 T; if (legTarget(b, T)) { double brg = std::atan2(T.x - b.x, -(T.z - b.z)); vmg = b.sog * std::cos(b.cog - brg) / KN; vmgL = "VMC"; }
     double pbsp = polarSpeed(Sp.id, tws, std::fabs(twa)), pct = pbsp > 0.3 ? b.u / KN / pbsp * 100 : 0;
     Polar pol = polar(Sp.id, std::max(2.0, tws));

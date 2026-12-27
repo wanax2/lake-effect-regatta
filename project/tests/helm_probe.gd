@@ -3,7 +3,8 @@ extends SceneTree
 func _init() -> void:
 	var g = ClassDB.instantiate("LfxGame"); g.boot(OS.get_environment("LFX_DATA") + "/")
 	var port: = int(OS.get_environment("LFX_PORT")) if OS.get_environment("LFX_PORT") != "" else 15
-	g.set_cfg({"port": port, "boat": "j70", "fleet": 4, "aiWatch": true, "laps": 2, "mode": "buoy", "tod": 2}); g.start_race()
+	var boat: = OS.get_environment("LFX_BOAT") if OS.get_environment("LFX_BOAT") != "" else "j70"
+	g.set_cfg({"port": port, "boat": boat, "fleet": 5, "aiWatch": true, "laps": 1, "mode": "buoy", "tod": 2}); g.start_race()
 	var next: = -1e9
 	for k in 4000:
 		g.step(1.0)

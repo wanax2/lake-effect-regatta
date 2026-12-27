@@ -373,6 +373,7 @@ Sim::Sim(const SimConfig& c) : cfg(c) {
     b->id = i; b->isPlayer = i == 0; b->name = i == 0 ? "You" : SKIPPERS[(i - 1) % 15]; b->sailNo = i == 0 ? "USA 1" : SAIL_NUMS[(i - 1) % 15];
     b->hullColor = i == 0 ? 0xf4f1e8 : HULLS[(i - 1) % 15];
     if (spec->isDinghy() || spec->isCat()) { const uint32_t d[4] = {0xf7f7f2, 0xe8eef2, 0xdfe7ea, 0xf2efe6}; b->hullColor = i == 0 ? 0xf7f7f2 : d[i % 4]; }
+    if (i == 0 && cfg.playerHull) b->hullColor = cfg.playerHull;
     b->kiteColor = i == 0 ? 0xd7263d : HULLS[(i + 4) % 15];
     b->envT = frand() * 0.25;
     if (cfg.crewMode > 0 && !b->spec->isDinghy() && !b->spec->isCat()) b->crewFactor = std::min(1.0, (cfg.crewMode == 1 ? 2.0 : 1.0) / std::max(1, b->spec->crew));  // short-handed division

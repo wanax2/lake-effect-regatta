@@ -54,7 +54,7 @@ func build(sim_: Object, game_: Object, opts: Dictionary = {}) -> bool:
 		if String(opts.get("weather", "")) != "": world.weather_preset(String(opts.weather))
 	if tl: print("TIME world.setup ", Time.get_ticks_msec() - t0);t0 = Time.get_ticks_msec()
 	fleet = Fleet.new();fleet.name = "Fleet";add_child(fleet)
-	if not fleet.setup({"quality": boat_lod(g), "foam_noise": world.water.foam_tex if world else null, "water": world.water if world else null}):
+	if not fleet.setup({"quality": boat_lod(g), "foam_noise": world.water.foam_tex if world else null, "water": world.water if world else null, "livery": _livery()}):
 		fleet.queue_free();fleet = null
 	else:
 		ro = RaceObjects.new();ro.name = "RaceObjects";add_child(ro)
@@ -183,6 +183,12 @@ func swap_begin() -> void :
 	if ro: ro.api = null
 	sim = null
 
+# The player's own paint, from the menu: a stripe colour (0 = none) and a name for the transom and quarters.
+func _livery() -> Dictionary:
+	if game == null or not game.has_method("get_cfg"): return {}
+	var c: Dictionary = game.get_cfg()
+	return {"stripe": int(c.get("stripePaint", 0)), "name": String(c.get("boatName", ""))}
+
 func swap_sim(sim_: Object, g: Dictionary) -> bool:
 	if world == null or not world.rebind(sim_): return false
 	sim = sim_;origin = sim.origin()
@@ -190,7 +196,7 @@ func swap_sim(sim_: Object, g: Dictionary) -> bool:
 	fleet = Fleet.new();fleet.name = "Fleet";
 	if old: old.name = "FleetOld";old.clear();old.queue_free()
 	add_child(fleet)
-	if not fleet.setup({"quality": boat_lod(g), "foam_noise": world.water.foam_tex, "water": world.water}):
+	if not fleet.setup({"quality": boat_lod(g), "foam_noise": world.water.foam_tex, "water": world.water, "livery": _livery()}):
 		fleet.queue_free();fleet = null;return false
 	if ro: ro.api = fleet.api
 	gfx_key = "";apply_settings(g)

@@ -5,7 +5,7 @@
 shader_type spatial;
 render_mode cull_back, depth_draw_always, specular_schlick_ggx;
 
-uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
+uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear_mipmap;   // (mipmap: the reflections ask for softer levels - without it every textureLod below read the sharp picture)
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
 uniform sampler2D ripple_a : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D ripple_b : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
@@ -199,24 +199,38 @@ void fragment() {
 	vec3 refl_col = vec3(0.0);
 	{
 		vec3 vdir = -normalize(VIEW);
-		vec3 n_ssr = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz, 0.55));   // the long reflection, not every ripple
+		// the long reflection, not every ripple - and where the ripples are too small for a pixel to hold (far water in a
+		// breeze), none of them at all
+		vec3 n_ssr = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz, 0.55 + 0.45 * smoothstep(0.05, 0.3, unresolved)));
 		vec3 rdir = reflect(vdir, n_ssr);
-		vec4 far_clip = PROJECTION_MATRIX * vec4(rdir, 0.0);
-		if (far_clip.w > 1e-4) {
+		// Far things (sky, cloud, a far shore, a skyline) are looked up where the reflected ray leaves for the distance.
+		// One pixel stands for many wavelets, so it is asked four times, from this pixel's own tilt to dead flat, and the
+		// answers are averaged: a bank's image then fades down the water instead of breaking into hard dashes.
+		vec3 up_v = (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+		float flat0 = 0.55 + 0.45 * smoothstep(0.05, 0.3, unresolved);
+		float lod_far = 1.0 + 3.0 * clamp(unresolved * 2.0 + ruffle * 0.5, 0.0, 1.0);
+		vec3 acc = vec3(0.0); float accw = 0.0;
+		for (int k = 0; k < 4; k++) {
+			vec3 nk = normalize(mix(NORMAL, up_v, mix(flat0, 1.0, float(k) / 3.0)));
+			vec4 far_clip = PROJECTION_MATRIX * vec4(reflect(vdir, nk), 0.0);
+			if (far_clip.w <= 1e-4) continue;
 			vec2 uv = far_clip.xy / far_clip.w * 0.5 + 0.5;
 			// off the sides the edge of the picture stands in; off the top there is nothing to show and the engine's reflection takes over
 			float top_fade = 1.0 - smoothstep(0.90, 1.0, uv.y);
 			uv = clamp(uv, vec2(0.003), vec2(0.997));
-			if (top_fade > 0.0 && scene_depth(uv, INV_PROJECTION_MATRIX) > surf) {
-				hit = top_fade;
-				refl_col = min(textureLod(screen_tex, uv, 1.0 + 3.0 * clamp(unresolved * 2.0 + ruffle * 0.5, 0.0, 1.0)).rgb, vec3(6.0));
-			}
+			// (only things that really are far away: a sail or a hull a few metres off is not where this lookup says it is, and
+			// taking it from here hung a ghost of the sail on the water in front of the boat. Near things are the march's job.)
+			float fd = scene_depth(uv, INV_PROJECTION_MATRIX);
+			float w = top_fade * smoothstep(90.0, 160.0, fd) * step(surf * 1.25, fd);
+			if (w > 0.0) { acc += min(textureLod(screen_tex, uv, lod_far).rgb, vec3(6.0)) * w; accw += w; }
 		}
+		if (accw > 0.0) { hit = accw * 0.25; refl_col = acc / accw; }
 		if (ssr_steps > 0 && rdir.z < 0.2) {
 			vec3 p = VERTEX;
 			float step_len = max(0.35, surf * 0.035);
 			float jitter = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));   // even, still dither: no sparkle from frame to frame
 			p += rdir * step_len * jitter;
+			bool in_front = true;
 			for (int i = 0; i < ssr_steps; i++) {
 				vec3 prev = p;
 				p += rdir * step_len;
@@ -226,22 +240,33 @@ void fragment() {
 				if (clip.w <= 0.0 || uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
 				float sd = scene_depth(uv, INV_PROJECTION_MATRIX);
 				float pd = -p.z;
-				// (a sail is a sheet: the ray may be well behind it by the time a step lands, so the allowance grows with the step)
-				if (sd < 150000.0 && pd > sd && pd - sd < max(2.0, step_len * 4.0 + pd * 0.06)) {
-					// home in on the crossing between the last two samples, so edges land where they are and not a step late
+				bool behind = sd < 150000.0 && pd > sd;
+				if (behind && in_front) {
+					// The ray has gone from in front of the picture to behind it. Home in on where, then ask whether it
+					// really went THROUGH a surface there (the gap closes to nothing) or only slipped in behind the
+					// outline of something nearer - a sail, a boom, a hull - which is no reflection at all. The old test
+					// allowed two metres of slack, and with the dither that drew a speckled curtain under the boom.
 					vec3 lo = prev, hi = p;
-					for (int k = 0; k < 4; k++) {
+					for (int k = 0; k < 6; k++) {
 						vec3 mid = (lo + hi) * 0.5;
 						vec4 mc = PROJECTION_MATRIX * vec4(mid, 1.0);
 						vec2 muv = mc.xy / mc.w * 0.5 + 0.5;
 						if (-mid.z > scene_depth(muv, INV_PROJECTION_MATRIX)) { hi = mid; uv = muv; pd = -mid.z; } else lo = mid;
 					}
-					vec2 e = smoothstep(vec2(0.0), vec2(0.08), uv) * (1.0 - smoothstep(vec2(0.92), vec2(1.0), uv));
-					float h2 = e.x * e.y * (1.0 - smoothstep(float(ssr_steps) * 0.75, float(ssr_steps), float(i)));
-					refl_col = mix(refl_col, textureLod(screen_tex, uv, clamp(log2(max(pd * 0.012, 1.0)), 0.0, 2.5) + 2.0 * clamp(unresolved * 2.0, 0.0, 1.0)).rgb, h2);
-					hit = max(hit, h2);
-					break;
+					float gap = pd - scene_depth(uv, INV_PROJECTION_MATRIX);
+					if (gap < 0.02 + step_len * 0.10 + pd * 0.003) {
+						vec2 e = smoothstep(vec2(0.0), vec2(0.08), uv) * (1.0 - smoothstep(vec2(0.92), vec2(1.0), uv));
+						float h2 = e.x * e.y * (1.0 - smoothstep(float(ssr_steps) * 0.75, float(ssr_steps), float(i)));
+						// (ruffled water does not hold a picture of what stands high above it: a sail's image breaks up in a
+						// breeze, while the hull's own waterline, a pier or a bank still show)
+						float hgt = dot(hi - VERTEX, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+						h2 *= 1.0 - 0.8 * ruffle * smoothstep(0.4, 1.6, hgt);
+						refl_col = mix(refl_col, textureLod(screen_tex, uv, clamp(log2(max(pd * 0.012, 1.0)), 0.0, 2.5) + 2.0 * clamp(unresolved * 2.0, 0.0, 1.0)).rgb, h2);
+						hit = max(hit, h2);
+						break;
+					}
 				}
+				in_front = !behind;
 			}
 		}
 	}

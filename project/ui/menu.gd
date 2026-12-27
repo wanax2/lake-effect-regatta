@@ -45,6 +45,8 @@ const PATTERNS: = [[0, "Natural"], [1, "Oscillating, fast"], [2, "Oscillating, s
 const MODES: = [["buoy", "Buoy"], ["season", "Series"], ["career", "Career"], ["distance", "Distance"], ["trial", "Time trial"], ["drill", "Drills"], ["free", "Free sail"], ["match", "Match"], ["team", "Team"]]
 const GROUPS: = [["dinghy", "Dinghies"], ["keelboat", "Keelboats"], ["bigboat", "Big boats"], ["offshore", "Offshore"], ["multihull", "Multihull"]]
 const DIRS: = ["Typical for venue", "N (000)", "NE (045)", "E (090)", "SE (135)", "S (180)", "SW (225)", "W (270)", "NW (315)", "Random"]
+const HULL_PAINTS: = [[0, "As the class comes"], [0xf7f7f2, "White"], [0xf3e9d2, "Cream"], [0x1b2a4a, "Navy"], [0x5fa8d3, "Sky blue"], [0x0f8b8d, "Teal"], [0x1f7a4d, "Green"], [0xc8102e, "Red"], [0xe8702a, "Orange"], [0xf2c200, "Yellow"], [0x6b2d5c, "Plum"], [0x8a9199, "Grey"], [0x15181c, "Black"]]
+const STRIPE_PAINTS: = [[0, "None"], [0xffffff, "White"], [0x1b2a4a, "Navy"], [0x5fa8d3, "Sky blue"], [0x1f7a4d, "Green"], [0xc8102e, "Red"], [0xe8702a, "Orange"], [0xd4a017, "Gold"], [0x15181c, "Black"]]
 const TODS: = ["Afternoon", "Morning", "Evening", "Midday", "Sunset", "Night"]
 const DAYS: = ["Yesterday", "Today", "Tomorrow", "In 2 days", "In 3 days", "In 4 days", "In 5 days", "In 6 days"]
 const PRESETS: = {
@@ -184,7 +186,7 @@ func _right(hb: HBoxContainer) -> void :
 	var v: = VBoxContainer.new();v.custom_minimum_size = Vector2(600, 790);hb.add_child(v)
 	tabs = TabContainer.new();tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL;v.add_child(tabs)
 	var pages: = {}
-	for n in ["Conditions", "Race", "Helpers", "Graphics", "Audio"]:
+	for n in ["Conditions", "Race", "Helpers", "My boat", "Graphics", "Audio"]:
 		var p: = VBoxContainer.new();p.name = n;p.add_theme_constant_override("separation", 7);tabs.add_child(p);pages[n] = p
 	v.add_child(T.label("Depths: NOAA ENC charts, NOAA NCEI Great Lakes bathymetry, NYSDEC Seneca survey", 12, T.DIM))
 	var c: VBoxContainer = pages["Conditions"]
@@ -246,6 +248,11 @@ func _right(hb: HBoxContainer) -> void :
 	for kv in [["aiWatch", "AI sails my boat (watch; press O to take the helm)"], ["aiSteer", "AI steers to the best angles (you call the tacks)"], 
 		["aiTactics", "AI tactics: it picks the tacks, gybes and laylines"], ["aiStart", "AI handles the start, then hands over"], ["coach", "Coach hints on screen"]]: _check(hp, kv[0], kv[1])
 	hp.add_child(HSeparator.new());_check(hp, "s:key_hints", "Show the key hints along the bottom")
+	var mb: VBoxContainer = pages["My boat"]
+	_sel(mb, "hullPaint", "Hull colour", HULL_PAINTS)
+	_sel(mb, "stripePaint", "Stripe", STRIPE_PAINTS)
+	_text(mb, "boatName", "Name", "none  -  type a name and press Enter")
+	_note(mb, "paint", T.DIM, 13)
 	var g: VBoxContainer = pages["Graphics"]
 	_sel(g, "s:preset", "Quality", [[0, "Low (fastest)"], [1, "Medium"], [2, "High"], [3, "Ultra"], [4, "Custom"]])
 	_sel(g, "s:shadows", "Shadows", [[0, "Off"], [1, "Medium"], [2, "High"]])
@@ -285,6 +292,13 @@ func _slider(parent: Control, key: String, lab: String, lo: float, hi: float, st
 func _check(parent: Control, key: String, lab: String, vis: = Callable()) -> void :
 	var c: = CheckBox.new();c.text = lab;parent.add_child(c);c.toggled.connect( func(on): _put(key, on))
 	rows.append({"node": c, "key": key, "kind": "check", "show": vis, "widget": c})
+
+# A line of text (the boat's name). It is taken when Enter is pressed or the box is left, not on every letter.
+func _text(parent: Control, key: String, lab: String, hint: String, vis: = Callable()) -> void :
+	var h: = _reg(parent, lab); var e: = LineEdit.new();e.size_flags_horizontal = Control.SIZE_EXPAND_FILL;e.max_length = 18;e.placeholder_text = hint;h.add_child(e)
+	e.text_submitted.connect( func(t): _put(key, String(t).strip_edges());e.release_focus())
+	e.focus_exited.connect( func(): _put(key, e.text.strip_edges()))
+	rows.append({"node": h, "key": key, "kind": "text", "show": vis, "widget": e})
 
 func _button(parent: Control, text: String, action: Callable, vis: = Callable()) -> void :
 	var b: = Button.new();b.text = text;b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN;b.custom_minimum_size = Vector2(220, 0);b.pressed.connect(action);parent.add_child(b)
@@ -386,10 +400,14 @@ func refresh() -> void :
 			"slider":
 				var s: HSlider = r.widget;s.set_value_no_signal(float(_val(r.key)));r.value_label.text = r.fmt.call(float(_val(r.key)))
 			"check": (r.widget as CheckBox).set_pressed_no_signal(bool(_val(r.key)))
+			"text":
+				var e: LineEdit = r.widget
+				if not e.has_focus() and e.text != String(_val(r.key)): e.text = String(_val(r.key))
 			"note": node.text = _note_text(r.key);node.visible = node.text != ""
 
 func _note_text(id: String) -> String:
 	match id:
+		"paint": return "Your own boat only: the rest of the fleet keeps its colours. The stripe runs under the gunwale; the name goes across the transom and on both quarters. Match and team races paint the boats in their side's colour."
 		"wx":
 			if cfg.liveWx:
 				if live.get("ready", false): return live.text

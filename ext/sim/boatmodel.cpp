@@ -382,10 +382,19 @@ void buildBoatGeometry(const BoatSpec& S, const BoatLook& lk, uint32_t hullColor
       }
       // forward wall (and aft wall unless the transom is open)
       auto endWall = [&](double sv) {
-        double cc = std::min(cw, H.halfB(sv) * 0.86), y0 = soleY(sv), z = H.z(sv);
-        for (int side : {1, -1}) quad(c, {0, (float)y0, (float)z}, {(float)(side * cc), (float)y0, (float)z}, {(float)(side * cc), (float)deckY(sv, cc), (float)z}, {0, (float)deckY(sv, 0), (float)z}, wallC);
+        double cc = std::min(cw, H.halfB(sv) * 0.86), y0 = soleY(sv);
+        // (a cockpit that runs to the stern has its aft wall on the transom itself: keep it a finger's width inside,
+        // following the rake - lying in the same plane the two flickered through each other on a painted hull)
+        double zr = std::tan(lk.transomRake * D2R), sh0 = H.sheer(0);
+        auto zw = [&](double y) { return (float)(sv < 0.02 ? H.z(sv) - zr * (sh0 - y) - 0.025 : H.z(sv)); };
+        for (int side : {1, -1}) quad(c, {0, (float)y0, zw(y0)}, {(float)(side * cc), (float)y0, zw(y0)}, {(float)(side * cc), (float)deckY(sv, cc), zw(deckY(sv, cc))}, {0, (float)deckY(sv, 0), zw(deckY(sv, 0))}, wallC);
       };
       endWall(cs1); if (!(lk.openTransom && cs0 < 0.003)) endWall(cs0);
+      // (nothing of the well may stand aft of a raked transom: the sole and the bench ends used to poke through it low down)
+      if (cs0 < 0.02 && !cat) {
+        double zr = std::tan(lk.transomRake * D2R), sh0 = H.sheer(0), z0 = H.z(0);
+        for (size_t k = 0; k + 8 < c.v.size(); k += 9) { float lim = (float)(z0 - zr * (sh0 - c.v[k + 1]) - 0.025); if (c.v[k + 2] > lim) c.v[k + 2] = lim; }
+      }
       out.append(c);
       // coamings and winches on keelboats
       if (!dinghy && lk.deck != "flush") {

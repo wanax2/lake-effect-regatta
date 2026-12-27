@@ -549,6 +549,11 @@ class LfxBoats : public RefCounted {
     d["loa"] = S.loa; d["lwl"] = S.lwl; d["beam"] = S.beam; d["freeboard"] = S.freeboard; d["mast_top"] = F.mastTop; d["mast_z"] = F.mastZ; d["boom_h"] = F.boomH; d["boom_len"] = F.boomLen;
     d["crew"] = S.crew; d["dinghy"] = S.isDinghy() || S.isCat(); d["cat"] = S.isCat(); d["has_kite"] = S.kite.present; d["has_jib"] = S.jib.present;
     d["hull_color"] = colOf(b.hullColor); d["deck_color"] = colOf(look.deckColor); d["nonskid"] = colOf(look.nonskid); d["bottom"] = colOf(look.bottom); d["kite_color"] = colOf(b.kiteColor);
+    {  // where the hull is, for paint that follows it (a stripe under the sheer, a name on the quarters): stern z, bow z, the sheer at five stations, half-beam at the transom
+      PackedFloat32Array fr; fr.push_back((float)F.sternZ); fr.push_back((float)F.bowZ);
+      for (int k = 0; k < 5; k++) fr.push_back((float)F.sheer(k * 0.25));
+      fr.push_back((float)F.halfBeam(0.0)); fr.push_back((float)F.halfBeam(0.12)); d["frame"] = fr;
+    }
     d["window"] = look.window; { PackedColorArray st; for (uint32_t c : look.sailStripes) st.push_back(colOf(c)); d["sail_stripes"] = st; }
     d["sail_no"] = S8(b.sailNo); d["player"] = b.isPlayer; d["eye_z"] = std::fabs(S.eyeX) + 0.1; d["eye_h"] = S.freeboard + (S.isDinghy() ? 0.62 : 0.95);
     return d;

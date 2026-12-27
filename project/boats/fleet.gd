@@ -1,4 +1,5 @@
 extends Node3D
+const T: = preload("res://ui/theme.gd")
 
 
 
@@ -13,6 +14,7 @@ const HULL_LOD: = 420.0
 const SAIL_NEAR: = 90.0
 
 var api: Object
+var livery: Dictionary = {}
 var boats: Array = []
 var helm_view: = false
 var player: = 0
@@ -59,6 +61,7 @@ func setup(opts: Dictionary = {}) -> bool:
 	api = ClassDB.instantiate("LfxBoats")
 	if not api.ready(): return false
 	quality = int(opts.get("quality", 2));_spray_on = bool(opts.get("spray", true))
+	livery = opts.get("livery", {})
 	if RenderingServer.get_current_rendering_method() == "gl_compatibility": _spray_on = false
 	_hull_shader = load("res://shaders/boat_hull.gdshader");_sail_shader = load("res://shaders/boat_sail.gdshader")
 	_crew_mat = StandardMaterial3D.new();_crew_mat.vertex_color_use_as_albedo = true;_crew_mat.vertex_color_is_srgb = true
@@ -84,7 +87,15 @@ func _add_boat(i: int) -> void :
 	var hmat: = hull_material(_hull_shader, info.nonskid, Color(info.bottom).v > 0.001 or not bool(info.dinghy))
 	var top: float = float(info.mast_top) + 1.0; var loa: float = info.loa
 	var box: = AABB(Vector3( - loa, -3.5, - loa), Vector3(2.0 * loa, top + 3.5, 2.0 * loa))
-	var hull: = MeshInstance3D.new();hull.mesh = mesh_from(info.hull);hull.material_override = hmat
+	# (the hull has a material of its own: it knows where the hull is, so the gunwale, the waterline and the owner's paint
+	# can be drawn along it - the spars and rudders must not pick those up)
+	var pmat: = hull_material(_hull_shader, info.nonskid, Color(info.bottom).v > 0.001 or not bool(info.dinghy))
+	var fr: PackedFloat32Array = info.get("frame", PackedFloat32Array())
+	if fr.size() == 9:
+		var hc: Color = info.hull_color
+		pmat.set_shader_parameter("hull_srgb", Vector3(hc.r, hc.g, hc.b));pmat.set_shader_parameter("frame", fr)
+		if bool(info.player): _paint(pmat, hc)
+	var hull: = MeshInstance3D.new();hull.mesh = mesh_from(info.hull);hull.material_override = pmat
 	hull.visibility_range_end = HULL_LOD;hull.visibility_range_end_margin = 20.0;root.add_child(hull)
 	var lod: = MeshInstance3D.new();lod.mesh = mesh_from(info.lod);lod.material_override = hmat
 	lod.visibility_range_begin = HULL_LOD;lod.visibility_range_begin_margin = 20.0;lod.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;root.add_child(lod)
@@ -113,6 +124,34 @@ func _add_boat(i: int) -> void :
 	boats.append({"root": root, "info": info, "hull": hull, "boom": boom, "rudders": rudders, "sails": sails, "sail_mesh": sail_mesh, 
 		"crew": crew, "crew_mesh": crew_mesh, "sail_next": 0.0, "crew_next": 0.0, "sail_ok": false, "crew_ok": false, "side": 1.0, "dist": 0.0, "frame": {}, "crew_far": false, "player": bool(info.player)})
 	if bool(info.player): player = i
+
+func _paint(m: ShaderMaterial, hull: Color) -> void :
+	var st: int = int(livery.get("stripe", 0))
+	if st != 0: m.set_shader_parameter("stripe_col", Color(((st >> 16) & 255) / 255.0, ((st >> 8) & 255) / 255.0, (st & 255) / 255.0, 1.0))
+	var nm: String = String(livery.get("name", "")).strip_edges()
+	if nm == "": return
+	m.set_shader_parameter("name_col", Color(0.96, 0.96, 0.93) if hull.get_luminance() < 0.42 else Color(0.05, 0.08, 0.18))
+	_name_texture(nm, m)
+
+# The name is drawn once, as white lettering on black, in a small off-screen picture; the hull shader lays it on the boat.
+func _name_texture(text: String, m: ShaderMaterial) -> void :
+	var ls: = LabelSettings.new();ls.font = T.bold if T.bold else ThemeDB.fallback_font;ls.font_size = 96;ls.font_color = Color.WHITE
+	var sz: Vector2 = ls.font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 96)
+	var w: = int(ceil(sz.x)) + 32; var h: = int(ceil(sz.y)) + 12
+	var vp: = SubViewport.new();vp.size = Vector2i(w, h);vp.disable_3d = true;vp.transparent_bg = false
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var bg: = ColorRect.new();bg.color = Color.BLACK;bg.size = Vector2(w, h);vp.add_child(bg)
+	var lab: = Label.new();lab.text = text;lab.label_settings = ls;lab.position = Vector2(16, 6);vp.add_child(lab)
+	add_child(vp)
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	if not is_instance_valid(vp): return
+	var img: Image = vp.get_texture().get_image()
+	vp.queue_free()
+	if img == null or img.is_empty(): return
+	img.convert(Image.FORMAT_L8);img.generate_mipmaps()
+	m.set_shader_parameter("name_tex", ImageTexture.create_from_image(img))
+	m.set_shader_parameter("name_aspect", float(w) / float(h));m.set_shader_parameter("name_on", 1.0)
 
 func _build_far_crew() -> void :
 	var mm: = MultiMesh.new();mm.transform_format = MultiMesh.TRANSFORM_3D;mm.mesh = mesh_from(api.far_crew_mesh())

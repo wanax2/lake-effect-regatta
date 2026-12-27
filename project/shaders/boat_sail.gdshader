@@ -2,7 +2,7 @@
 // luffing, flogging), so this shader only dresses it: cloth type, seams and panels, tapes and corner patches, the sun
 // showing through the cloth. Colour alpha = vertex kind: 0.2 main, 0.4 jib, 0.6 spinnaker, 0.8 thin flat parts, 1 solid.
 shader_type spatial;
-render_mode cull_disabled, diffuse_burley;
+render_mode cull_disabled, diffuse_burley, shadows_disabled;
 uniform int cloth_type = 0;          // 0 dacron, 1 laminate, 2 dark (carbon / aramid), 3 mylar
 uniform bool has_window = false;     // a clear panel low in the mainsail (dinghies)
 uniform int stripe_n = 0;             // class sail stripes (Sunfish, Hobie): colours and layout
@@ -12,6 +12,7 @@ varying float kind;
 
 // (interpolated colours can dip below zero at triangle edges: clamp before the power curve, or the pixel goes NaN)
 vec3 lin(vec3 c0) { vec3 c = clamp(c0, vec3(0.0), vec3(1.0)); return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+float hash1(float p) { return fract(sin(p * 127.1) * 43758.5453); }
 float line(float x, float w) { float d = abs(fract(x) - 0.5); return 1.0 - smoothstep(w, w * 2.0 + 0.5 * fwidth(x), d); }
 
 void vertex() { kind = COLOR.a; }
@@ -42,7 +43,15 @@ void fragment() {
 			rough = 0.42; trans = 0.75; spec = 0.45; patch *= 0.5;
 		} else if (cloth_type == 0) {                     // cross-cut dacron: horizontal panels, a little weave sheen
 			float n = isjib ? 7.0 : 9.0;
-			seam = line(v * n + u * 0.5, 0.012);
+			float pv = v * n + u * 0.5;
+			seam = line(pv, 0.012);
+			// no two panels are cut from quite the same cloth, the seams are sewn (a zig-zag row either side), and close to
+			// there is a weave in it
+			c *= 0.975 + 0.05 * hash1(floor(pv + 0.5));
+			float close = 1.0 - smoothstep(0.0006, 0.0025, fwidth(u));
+			float sd = abs(fract(pv) - 0.5);
+			seam = max(seam, 0.8 * close * (1.0 - smoothstep(0.004, 0.008, abs(sd - 0.035))) * step(0.5, fract(u * 260.0 + step(0.5, fract(pv)) * 0.5)));
+			c *= 1.0 + 0.035 * sin(u * 2600.0) * sin(v * 3900.0) * (1.0 - smoothstep(0.0002, 0.0008, fwidth(u)));
 			rough = 0.72; trans = 0.42;
 		} else {                                          // laminates: load-path yarns fanning out of the corners, film gloss
 			float a1 = atan(v, 1.0 - u + 0.02); float a2 = atan(1.0 - v, u + 0.02);

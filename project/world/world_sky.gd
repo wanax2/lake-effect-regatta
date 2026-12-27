@@ -19,6 +19,7 @@ var fog_t: = 1000000000.0
 var light_dir: = Vector3(0.3, 0.8, 0.3)
 var light_color: = Vector3.ONE
 var sun_dir: = Vector3(0.3, 0.8, 0.3)
+var _dev_sun: PackedFloat64Array = OS.get_environment("LFX_SUN").split_floats(",", false)
 var day_amount: = 1.0
 var night_amount: = 0.0
 var cloud_drift: = Vector2.ZERO
@@ -165,6 +166,7 @@ func update(cam: Camera3D, dt: float, wx: Dictionary) -> void :
 	var cp: = cam.global_position
 	var t: float = wx.get("time", 0.0)
 	var el: = deg_to_rad(float(wx.sun_elev)); var az: = deg_to_rad(float(wx.sun_az))
+	if _dev_sun.size() == 2: az = deg_to_rad(_dev_sun[0]);el = deg_to_rad(_dev_sun[1])   # LFX_SUN=azimuth,elevation: put the sun where a test needs it
 	sun_dir = Vector3(sin(az) * cos(el), sin(el), - cos(az) * cos(el))
 	var cloud: float = max(float(wx.cloud), base_cloud)
 	var gloom: float = wx.gloom
